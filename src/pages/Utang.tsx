@@ -1,20 +1,24 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useTranslation } from 'react-i18next'
-import { db } from '../lib/db'
-import { addCustomer, addManualUtang, deleteUtangEntry, recordPayment } from '../lib/actions'
+import { db, type Customer } from '../lib/db'
+import { addCustomer, addManualUtang, archiveCustomer, deleteUtangEntry, recordPayment, updateCustomer } from '../lib/actions'
 import { peso, toCentavos } from '../lib/money'
-import { AmountDisplay, AmountPad, Button, Field, Modal, Page, inputClass, useToast } from '../components/ui'
+import { useSettings } from '../lib/settings'
+import { AmountDisplay, AmountPad, Button, Field, Modal, Page, PinPrompt, RemovedSection, inputClass, useToast } from '../components/ui'
 
 export function UtangList() {
   const { t } = useTranslation()
+  const toast = useToast()
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
 
-  const customers = useLiveQuery(() => db.customers.toArray(), []) ?? []
+  const all = useLiveQuery(() => db.customers.toArray(), []) ?? []
+  const customers = all.filter((c) => !c.archived)
+  const removed = all.filter((c) => c.archived).sort((a, b) => a.name.localeCompare(b.name))
   const q = search.trim().toLowerCase()
   const list = customers.filter((c) => c.name.toLowerCase().includes(q)).sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name))
   const totalOwed = customers.reduce((s, c) => s + Math.max(0, c.balance), 0)
@@ -40,6 +44,12 @@ export function UtangList() {
         ))}
       </ul>
       {customers.length === 0 && <p className="mt-6 text-center text-lg text-slate-600">{t('utang.empty')}</p>}
+      <RemovedSection items={removed.map((c) => ({
+        id: c.id,
+        label: c.name,
+        detail: c.balance > 0 ? `${t('utang.balance')}: ${peso(c.balance)}` : undefined,
+        onRestore: async () => { await archiveCustomer(c.id, false); toast(t('common.restored', { name: c.name }), () => archiveCustomer(c.id)) },
+      }))} />
 
       <Modal open={adding} onClose={() => setAdding(false)} title={t('utang.add')}>
         <Field label={t('utang.name')}><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
@@ -55,6 +65,7 @@ export function UtangDetail() {
   const { t } = useTranslation()
   const toast = useToast()
   const [mode, setMode] = useState<'pay' | 'add' | null>(null)
+  const [editing, setEditing] = useState(false)
   const [value, setValue] = useState('')
   const [note, setNote] = useState('')
 
@@ -85,6 +96,7 @@ export function UtangDetail() {
         <div className="text-lg font-bold text-slate-600">{t('utang.balance')}</div>
         <div className={`text-5xl font-extrabold tabular-nums ${customer.balance > 0 ? 'text-red-700' : 'text-green-700'}`}>{peso(customer.balance)}</div>
         {customer.phone && <div className="mt-1 text-slate-600">📞 {customer.phone}</div>}
+        <Button variant="secondary" className="mt-3" onClick={() => setEditing(true)}>✏️ {t('utang.edit')}</Button>
       </div>
       <div className="mb-3 grid grid-cols-2 gap-2">
         <Button className="text-xl" onClick={() => open('pay')}>💵 {t('utang.pay')}</Button>
@@ -127,6 +139,36 @@ export function UtangDetail() {
         <AmountPad value={value} onChange={setValue} />
         <Button className="mt-3 w-full text-xl" disabled={!toCentavos(value)} onClick={save}>✓ {t('common.save')}</Button>
       </Modal>
+
+      {editing && <EditCustomer customer={customer} onClose={() => setEditing(false)} />}
     </Page>
+  )
+}
+
+/** Owner-only (asks for the PIN if one is set): fix name/phone or remove the customer (Undo, can be restored). */
+function EditCustomer({ customer, onClose }: { customer: Customer; onClose: () => void }) {
+  const { t } = useTranslation()
+  const { unlocked, unlock } = useSettings()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const [name, setName] = useState(customer.name)
+  const [phone, setPhone] = useState(customer.phone)
+
+  return (
+    <Modal open onClose={onClose} title={t('utang.editTitle')}>
+      {!unlocked ? <PinPrompt onUnlock={unlock} /> : (
+        <>
+          <Field label={t('utang.name')}><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label={t('utang.phone')}><input className={inputClass} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+          <Button className="mb-6 w-full text-xl" disabled={!name.trim()} onClick={async () => { await updateCustomer(customer.id, { name, phone }); onClose() }}>✓ {t('common.save')}</Button>
+          {customer.balance > 0 && <p className="mb-2 text-slate-700">{t('utang.removeNote', { name: customer.name, amount: peso(customer.balance) })}</p>}
+          <Button variant="secondary" className="w-full" onClick={async () => {
+            await archiveCustomer(customer.id)
+            toast(t('utang.removed', { name: customer.name }), () => archiveCustomer(customer.id, false))
+            navigate('/utang', { replace: true })
+          }}>🗑 {t('utang.removeCustomer')}</Button>
+        </>
+      )}
+    </Modal>
   )
 }

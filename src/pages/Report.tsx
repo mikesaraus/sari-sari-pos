@@ -5,6 +5,7 @@ import { db, type Expense } from '../lib/db'
 import { addExpense, voidSale } from '../lib/actions'
 import { peso, startOfDay, toCentavos } from '../lib/money'
 import { useSettings } from '../lib/settings'
+import { profitSummary } from '../lib/profit'
 import { AmountDisplay, AmountPad, Button, Modal, Page, PinGate, inputClass, useToast } from '../components/ui'
 
 const DAY = 86_400_000
@@ -66,7 +67,7 @@ function ReportBody() {
     const collected = payments.reduce((s, e) => s + e.amount, 0)
     return {
       total: sales.reduce((s, x) => s + x.total, 0),
-      profit: sales.reduce((s, x) => s + x.profit, 0),
+      ...profitSummary(sales),
       count: sales.length,
       byMethod, collected, spent, ownerTook, expenses,
       top: [...items.values()].sort((a, b) => b.total - a.total).slice(0, 10),
@@ -95,13 +96,15 @@ function ReportBody() {
         <>
           <div className="mb-3 grid grid-cols-2 gap-2">
             <Stat label={t('report.sales')} value={peso(data.total)} tone="text-green-700" />
-            <Stat label={t('report.profit')} value={peso(data.profit - data.spent)} />
+            <Stat label={t('report.profit')} value={data.count > 0 && !data.known ? '—' : peso(data.profit - data.spent)} />
             <Stat label={`💵 ${t('pay.cash')}`} value={peso(data.byMethod.cash)} />
             <Stat label={`📱 ${t('pay.gcash')}`} value={peso(data.byMethod.gcash)} />
             <Stat label={`📒 ${t('report.newUtang')}`} value={peso(data.byMethod.utang)} tone="text-red-700" />
             <Stat label={t('report.utangCollected')} value={peso(data.collected)} tone="text-green-700" />
           </div>
           <p className="mb-4 text-slate-600">{t('home.transactions', { count: data.count })}{data.spent > 0 && ` · ${t('report.profitNote')}`}</p>
+          {data.count > 0 && !data.known && <p className="-mt-2 mb-4 font-bold text-amber-800">{t('home.noCostYet')}</p>}
+          {data.known && data.noCostSales > 0 && <p className="-mt-2 mb-4 font-bold text-amber-800">{t('home.noCostNote', { amount: peso(data.noCostSales) })}</p>}
 
           {advanced && (
             <section className="mb-4 rounded-2xl bg-white p-3 shadow">

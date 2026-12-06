@@ -117,11 +117,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={show}>
       {children}
       {toast && (
-        <div className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-3" role="status">
-          <div className="flex w-full max-w-lg items-center gap-3 rounded-2xl bg-slate-900 p-3 text-white shadow-xl">
+        // Sits above the sticky Pay/Save bars, and taps pass through it (except Undo) so it never blocks the next sale.
+        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-3" role="status">
+          <div className="flex w-full max-w-lg items-center gap-3 rounded-2xl bg-slate-900/95 p-3 text-white shadow-xl">
             <span className="flex-1 text-lg font-bold">✓ {toast.message}</span>
             {toast.undo && (
-              <Button variant="warning" onClick={async () => { await toast.undo?.(); setToast(null) }}>
+              <Button variant="warning" className="pointer-events-auto" onClick={async () => { await toast.undo?.(); setToast(null) }}>
                 ↶ {t('common.undo')}
               </Button>
             )}
@@ -136,22 +137,53 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export function PinGate({ children, unlocked, onUnlock }: { children: ReactNode; unlocked: boolean; onUnlock: (pin: string) => boolean }) {
   const { t } = useTranslation()
+  if (unlocked) return <>{children}</>
+  return <Page title={t('pin.title')}><PinPrompt onUnlock={onUnlock} /></Page>
+}
+
+/** The PIN pad on its own, for use inside a Modal. */
+export function PinPrompt({ onUnlock }: { onUnlock: (pin: string) => boolean }) {
+  const { t } = useTranslation()
   const [pin, setPin] = useState('')
   const [error, setError] = useState(false)
-  if (unlocked) return <>{children}</>
   const submit = (p: string) => {
     if (!onUnlock(p)) { setError(true); setPin('') }
   }
   return (
-    <Page title={t('pin.title')}>
-      <div className="mx-auto max-w-sm">
-        <p className="mb-3 text-lg">{t('pin.prompt')}</p>
-        <div className="mb-3 rounded-2xl bg-slate-100 p-3 text-center text-5xl tracking-[0.5em]">{'•'.repeat(pin.length) || ' '}</div>
-        {error && <p className="mb-3 text-lg font-bold text-red-600">{t('pin.wrong')}</p>}
-        <AmountPad allowDecimal={false} value={pin} onChange={(v) => { setError(false); setPin(v.slice(0, 6)) }} />
-        <Button className="mt-3 w-full text-xl" disabled={pin.length < 4} onClick={() => submit(pin)}>{t('common.ok')}</Button>
-      </div>
-    </Page>
+    <div className="mx-auto max-w-sm">
+      <p className="mb-3 text-lg">{t('pin.prompt')}</p>
+      <div className="mb-3 rounded-2xl bg-slate-100 p-3 text-center text-5xl tracking-[0.5em]">{'•'.repeat(pin.length) || ' '}</div>
+      {error && <p className="mb-3 text-lg font-bold text-red-600">{t('pin.wrong')}</p>}
+      <AmountPad allowDecimal={false} value={pin} onChange={(v) => { setError(false); setPin(v.slice(0, 6)) }} />
+      <Button className="mt-3 w-full text-xl" disabled={pin.length < 4} onClick={() => submit(pin)}>{t('common.ok')}</Button>
+    </div>
+  )
+}
+
+/** "Removed (n)" at the bottom of a list: tap to show removed items, each with a big Restore button. Hidden when empty. */
+export function RemovedSection({ items }: { items: { id: string; label: string; detail?: string; onRestore: () => void }[] }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  if (!items.length) return null
+  return (
+    <section className="mt-8">
+      <Button variant="secondary" className="w-full border-dashed text-slate-700" aria-expanded={open} onClick={() => setOpen(!open)}>
+        🗂 {t('common.removedList', { count: items.length })} {open ? '▲' : '▼'}
+      </Button>
+      {open && (
+        <ul className="mt-2 grid gap-2">
+          {items.map((i) => (
+            <li key={i.id} className="flex items-center gap-2 rounded-2xl bg-slate-200 p-2 pl-4">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-lg font-bold text-slate-700">{i.label}</div>
+                {i.detail && <div className="text-slate-600">{i.detail}</div>}
+              </div>
+              <Button variant="secondary" onClick={i.onRestore}>↩ {t('common.restore')}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

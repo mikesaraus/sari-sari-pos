@@ -70,6 +70,7 @@ export interface Customer {
   name: string
   phone: string
   balance: Centavos // positive = they owe the store
+  archived?: boolean // removed from lists (history kept, can be restored)
   createdAt: number
   updatedAt: number
 }

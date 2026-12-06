@@ -7,7 +7,7 @@ import { archiveProduct, newProduct, restock, saveProduct, setStockCount } from 
 import { peso, toCentavos, toPesoString } from '../lib/money'
 import { resizeImage } from '../lib/photo'
 import { useSettings } from '../lib/settings'
-import { AmountPad, Button, Field, Modal, Page, PinGate, ProductImage, inputClass, useToast } from '../components/ui'
+import { AmountPad, Button, Field, Modal, Page, PinGate, ProductImage, RemovedSection, inputClass, useToast } from '../components/ui'
 
 /** "26 piece (2 pack + 2)": shows stock in the largest unit too. */
 export function stockLabel(p: Product) {
@@ -23,12 +23,15 @@ export function ProductList() {
   const { t } = useTranslation()
   const [params, setParams] = useSearchParams()
   const lowOnly = params.get('low') === '1'
+  const toast = useToast()
   const [search, setSearch] = useState('')
-  const products = useLiveQuery(() => db.products.filter((p) => !p.archived).toArray(), []) ?? []
+  const all = useLiveQuery(() => db.products.toArray(), []) ?? []
+  const products = all.filter((p) => !p.archived)
+  const removed = all.filter((p) => p.archived).sort((a, b) => a.name.localeCompare(b.name))
   const q = search.trim().toLowerCase()
   const list = products
     .filter((p) => p.name.toLowerCase().includes(q) && (!lowOnly || p.stock <= p.lowStock))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => Number(b.stock < 0) - Number(a.stock < 0) || a.name.localeCompare(b.name)) // below-zero stock first
 
   return (
     <Page title={t('nav.products')}>
@@ -48,7 +51,7 @@ export function ProductList() {
               <div className="min-w-0 flex-1">
                 <div className="truncate text-lg font-bold">{p.name}</div>
                 <div className={p.stock <= p.lowStock ? 'font-bold text-red-700' : 'text-slate-600'}>
-                  {p.stock <= p.lowStock && '⚠️ '}{stockLabel(p)}
+                  {p.stock < 0 ? <span className="mr-1 rounded-lg bg-red-600 px-2 text-white">🔢 {t('products.checkCount')}</span> : p.stock <= p.lowStock && '⚠️ '}{stockLabel(p)}
                 </div>
               </div>
               <div className="text-xl font-extrabold text-green-700">{peso(p.units[0].price)}</div>
@@ -57,6 +60,12 @@ export function ProductList() {
         ))}
       </ul>
       {list.length === 0 && <p className="mt-6 text-center text-lg text-slate-600">{lowOnly ? t('products.noLow') : t('products.empty')}</p>}
+      {!lowOnly && <RemovedSection items={removed.map((p) => ({
+        id: p.id,
+        label: p.name,
+        detail: stockLabel(p),
+        onRestore: async () => { await archiveProduct(p.id, false); toast(t('common.restored', { name: p.name }), () => archiveProduct(p.id)) },
+      }))} />}
     </Page>
   )
 }
@@ -139,6 +148,13 @@ function ProductForm({ id }: { id: string }) {
         <input className={inputClass} inputMode="decimal" value={units[0].price} onChange={(e) => setUnit(0, { price: e.target.value })} placeholder="0" />
       </Field>
 
+        <Field label={t('products.cost', { unit: units[0].name || t('products.unitDefault') })} hint={t('products.costHint')}>
+          <input className={inputClass} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0" />
+        </Field>
+        {toCentavos(cost) > 0 && toCentavos(units[0].price) > 0 && (
+          <p className="-mt-2 mb-4 font-bold text-green-700">{t('products.profitEach', { amount: peso(toCentavos(units[0].price) - toCentavos(cost)) })}</p>
+        )}
+
       {isNew && (
         <Field label={t('products.startStock')} hint={t('products.startStockHint')}>
           <input className={inputClass} inputMode="numeric" value={startStock} onChange={(e) => setStartStock(e.target.value.replace(/\D/g, ''))} placeholder="0" />
@@ -149,6 +165,7 @@ function ProductForm({ id }: { id: string }) {
         <div className="mb-4 rounded-2xl bg-white p-4 shadow">
           <div className="font-bold text-slate-600">{t('products.stockNow')}</div>
           <div className={`mb-3 text-3xl font-extrabold ${live.stock <= p.lowStock ? 'text-red-700' : ''}`}>{stockLabel(live)}</div>
+          {live.stock < 0 && <p className="-mt-2 mb-3 font-bold text-red-700">🔢 {t('products.belowZero')}</p>}
           <div className="grid grid-cols-2 gap-2">
             <Button onClick={() => setRestockOpen(true)}>+ {t('products.addStock')}</Button>
             <Button variant="secondary" onClick={() => setCountOpen(true)}>🔢 {t('products.countStock')}</Button>
@@ -162,12 +179,6 @@ function ProductForm({ id }: { id: string }) {
           <Field label={t('products.baseUnit')} hint={t('products.baseUnitHint')}>
             <input className={inputClass} value={p.baseUnit} onChange={(e) => { set({ baseUnit: e.target.value }); setUnit(0, { name: e.target.value }) }} />
           </Field>
-          <Field label={t('products.cost', { unit: p.baseUnit })} hint={t('products.costHint')}>
-            <input className={inputClass} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0" />
-          </Field>
-          {toCentavos(cost) > 0 && toCentavos(units[0].price) > 0 && (
-            <p className="-mt-2 mb-4 font-bold text-green-700">{t('products.profitEach', { amount: peso(toCentavos(units[0].price) - toCentavos(cost)) })}</p>
-          )}
           <Field label={t('products.category')}>
             <input className={inputClass} list="cats" value={p.category} onChange={(e) => set({ category: e.target.value })} placeholder={t('products.categoryPlaceholder')} />
             <datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist>
@@ -218,7 +229,6 @@ function ProductForm({ id }: { id: string }) {
 
 function RestockModal({ product, onClose }: { product: Product; onClose: () => void }) {
   const { t } = useTranslation()
-  const { advanced } = useSettings()
   const toast = useToast()
   const [unit, setUnit] = useState(product.units[product.units.length - 1]) // default to the biggest unit
   const [qty, setQty] = useState('')
@@ -239,11 +249,11 @@ function RestockModal({ product, onClose }: { product: Product; onClose: () => v
         {unit.factor > 1 && n > 0 && <div className="text-slate-600">= {n * unit.factor} {product.baseUnit}</div>}
       </div>
       <AmountPad allowDecimal={false} value={qty} onChange={setQty} />
-      {advanced && (
+      <div className="mt-3">
         <Field label={t('products.restockCost', { unit: unit.name })} hint={t('products.restockCostHint')}>
-          <input className={`${inputClass} mt-3`} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0" />
+          <input className={inputClass} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0" />
         </Field>
-      )}
+      </div>
       <Button className="mt-3 w-full text-xl" disabled={n <= 0} onClick={async () => {
         await restock(product.id, n, unit, toCentavos(cost) || undefined)
         toast(t('products.stockAdded', { qty: n, unit: unit.name }))

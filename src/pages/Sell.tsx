@@ -40,6 +40,14 @@ export default function Sell() {
       .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
   }, [products, search, category])
 
+  // Base units of each product in the cart, to flag lines that go past the recorded stock (the sale is still allowed).
+  const inCartBase = new Map<string, number>()
+  for (const l of cart) if (l.productId) inCartBase.set(l.productId, (inCartBase.get(l.productId) ?? 0) + l.qty * l.factor)
+  const overStock = (l: CartLine) => {
+    const p = l.productId ? products.find((x) => x.id === l.productId) : undefined
+    return p && (inCartBase.get(p.id) ?? 0) > p.stock ? p : undefined
+  }
+
   const total = cartTotal(cart)
   const count = cart.reduce((s, l) => s + l.qty, 0)
 
@@ -130,6 +138,7 @@ export default function Sell() {
               <div className="flex-1">
                 <div className="font-bold">{l.name}</div>
                 <div className="text-slate-600">{peso(l.price)} / {l.unitName}</div>
+                {(() => { const p = overStock(l); return p && <div className="text-sm font-bold text-amber-800">⚠️ {t('sell.stockLow', { stock: Math.max(0, p.stock), unit: p.baseUnit })}</div> })()}
               </div>
               <Button variant="secondary" className="w-14 text-2xl" onClick={() => changeQty(l.key, -1)} aria-label={t('sell.less')}>−</Button>
               <span className="w-10 text-center text-2xl font-extrabold">{l.qty}</span>
@@ -179,7 +188,7 @@ function PayModal({ total, onClose, onFinish }: { total: number; onClose: () => 
   const [busy, setBusy] = useState(false)
   const [customerSearch, setCustomerSearch] = useState('')
 
-  const customers = useLiveQuery(() => db.customers.orderBy('name').toArray(), []) ?? []
+  const customers = useLiveQuery(() => db.customers.orderBy('name').filter((c) => !c.archived).toArray(), []) ?? []
   const matches = customers.filter((c) => c.name.toLowerCase().includes(customerSearch.trim().toLowerCase()))
   const cash = typing ? toCentavos(typed) : received
   const change = cash - total

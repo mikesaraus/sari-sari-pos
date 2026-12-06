@@ -37,6 +37,8 @@ npm run preview    # test the production build (PWA/offline) at http://localhost
 - `src/components/ui.tsx`: big-button design kit, number keypad, Undo toast, PIN gate.
 - `src/pages/*`: screens.
 
+The plan, decisions, and current status are in [docs/PLAN.md](docs/PLAN.md).
+
 ## Roadmap
 - v1: Android app via Capacitor, barcode scanning, Bluetooth receipt printer, Filipino language, starter product catalog.
 - v2: cloud sync and multiple devices (Supabase + PowerSync), remote view for the owner, desktop app via Tauri.

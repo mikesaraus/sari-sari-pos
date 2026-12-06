@@ -1,4 +1,5 @@
 import { db, uid, now, ALL_TABLES, type Centavos, type Customer, type Expense, type PaymentMethod, type Product, type ProductUnit, type Sale, type SaleItem } from './db'
+import { itemsProfit } from './profit'
 
 /* ---------------- Products ---------------- */
 
@@ -63,7 +64,7 @@ export const cartTotal = (items: SaleItem[]) => items.reduce((s, i) => s + i.pri
 export async function completeSale(input: CompleteSaleInput): Promise<Sale> {
   const t = now()
   const total = cartTotal(input.items)
-  const profit = input.items.reduce((s, i) => s + (i.price - i.cost) * i.qty, 0)
+  const profit = itemsProfit(input.items)
   const sale: Sale = {
     id: uid(), items: input.items, total, profit, payment: input.payment,
     cashReceived: input.cashReceived, customerId: input.customerId, voided: false, createdAt: t, updatedAt: t,
@@ -118,6 +119,15 @@ export async function addCustomer(name: string, phone = ''): Promise<Customer> {
   const c: Customer = { id: uid(), name: name.trim(), phone, balance: 0, createdAt: t, updatedAt: t }
   await db.customers.add(c)
   return c
+}
+
+export async function updateCustomer(id: string, patch: Pick<Customer, 'name' | 'phone'>) {
+  await db.customers.update(id, { name: patch.name.trim(), phone: patch.phone.trim(), updatedAt: now() })
+}
+
+/** Soft delete: hides the customer but keeps their history and balance. */
+export async function archiveCustomer(id: string, archived = true) {
+  await db.customers.update(id, { archived, updatedAt: now() })
 }
 
 async function chargeUtang(customerId: string, amount: Centavos, saleId?: string, note?: string) {

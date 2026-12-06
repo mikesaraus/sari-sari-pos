@@ -5,6 +5,7 @@ import { db } from '../lib/db'
 import { peso, startOfDay } from '../lib/money'
 import { lastBackupAt } from '../lib/actions'
 import { useSettings } from '../lib/settings'
+import { profitSummary } from '../lib/profit'
 
 const DAY = 86_400_000
 
@@ -23,11 +24,11 @@ export default function Home() {
 
   const stats = useLiveQuery(async () => {
     const sales = await db.sales.where('createdAt').aboveOrEqual(startOfDay()).filter((s) => !s.voided).toArray()
-    const customers = await db.customers.toArray()
+    const customers = await db.customers.filter((c) => !c.archived).toArray()
     const products = await db.products.filter((p) => !p.archived).toArray()
     return {
       sales: sales.reduce((s, x) => s + x.total, 0),
-      profit: sales.reduce((s, x) => s + x.profit, 0),
+      ...profitSummary(sales),
       count: sales.length,
       utang: customers.reduce((s, c) => s + Math.max(0, c.balance), 0),
       lowStock: products.filter((p) => p.stock <= p.lowStock).length,
@@ -52,8 +53,18 @@ export default function Home() {
         </div>
         <div>
           <div className="font-bold text-slate-600">{t('home.profitToday')}</div>
-          <div className="text-3xl font-extrabold tabular-nums">{peso(stats?.profit ?? 0)}</div>
+          {stats && stats.count > 0 && !stats.known ? (
+            <>
+              <div className="text-3xl font-extrabold">—</div>
+              <Link to="/products" className="text-sm font-bold text-amber-800 underline">{t('home.noCostYet')}</Link>
+            </>
+          ) : (
+            <div className="text-3xl font-extrabold tabular-nums">{peso(stats?.profit ?? 0)}</div>
+          )}
         </div>
+        {stats?.known && stats.noCostSales > 0 && (
+          <Link to="/products" className="col-span-2 text-sm font-bold text-amber-800 underline">{t('home.noCostNote', { amount: peso(stats.noCostSales) })}</Link>
+        )}
         <div className="col-span-2 border-t pt-2">
           <span className="font-bold text-slate-600">{t('home.unpaidUtang')}: </span>
           <span className="text-2xl font-extrabold tabular-nums text-red-700">{peso(stats?.utang ?? 0)}</span>
