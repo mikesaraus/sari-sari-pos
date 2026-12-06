@@ -77,3 +77,22 @@ test('the Undo toast never blocks the next sale', async ({ page }) => {
   await page.getByRole('button', { name: 'Exact' }).click({ timeout: 1000 })
   await expect(page.getByRole('button', { name: /Undo/ })).toBeVisible()
 })
+
+test('an open modal covers the Undo toast, so its buttons cannot hit Undo by mistake', async ({ page }) => {
+  await addProduct(page, { name: 'Candy', price: '1', stock: '50' })
+  await page.goto('#/sell')
+  const tile = page.getByRole('button', { name: /Candy/ }).first()
+  await tile.click()
+  await page.getByRole('button', { name: /^Pay/ }).click()
+  await page.getByRole('button', { name: 'Exact' }).click()
+  await page.getByRole('button', { name: /Done/ }).click()
+  await expect(page.getByRole('button', { name: /Undo/ })).toBeVisible()
+
+  await tile.click()
+  await page.getByRole('button', { name: /^Pay/ }).click()
+  // Every button in the Pay window is tappable right away (none sits under the toast).
+  for (const name of ['Exact', /Done/]) await page.getByRole('dialog').getByRole('button', { name }).click({ timeout: 1000 })
+  await expect(page.getByText('Sale saved: ₱1')).toBeVisible()
+  await page.goto('#/products')
+  await expect(page.getByRole('link', { name: /Candy/ })).toContainText('48 piece') // both sales kept
+})

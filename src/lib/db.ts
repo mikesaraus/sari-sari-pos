@@ -96,6 +96,15 @@ export interface Expense {
   updatedAt: number
 }
 
+/** One row per store day: the cash counted in the drawer before the first sale. */
+export interface CashDay {
+  id: string
+  date: string // 'YYYY-MM-DD' (local)
+  openingCash: Centavos
+  createdAt: number
+  updatedAt: number
+}
+
 export const db = new Dexie('tindahan-pos') as Dexie & {
   products: EntityTable<Product, 'id'>
   sales: EntityTable<Sale, 'id'>
@@ -103,6 +112,7 @@ export const db = new Dexie('tindahan-pos') as Dexie & {
   customers: EntityTable<Customer, 'id'>
   utang: EntityTable<UtangEntry, 'id'>
   expenses: EntityTable<Expense, 'id'>
+  cashDays: EntityTable<CashDay, 'id'>
 }
 
 // UUID ids + updatedAt on every row so cloud sync can be added later.
@@ -115,7 +125,12 @@ db.version(1).stores({
   expenses: 'id, createdAt, updatedAt',
 })
 
+// v2: opening cash per day.
+db.version(2).stores({
+  cashDays: 'id, date, updatedAt',
+})
+
 export const uid = () => crypto.randomUUID()
 export const now = () => Date.now()
 
-export const ALL_TABLES = ['products', 'sales', 'stockMoves', 'customers', 'utang', 'expenses'] as const
+export const ALL_TABLES = ['products', 'sales', 'stockMoves', 'customers', 'utang', 'expenses', 'cashDays'] as const

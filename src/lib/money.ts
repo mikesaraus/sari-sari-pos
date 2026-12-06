@@ -13,4 +13,10 @@ export const toCentavos = (s: string | number) => {
 
 export const toPesoString = (c: Centavos) => (c ? String(c / 100) : '')
 
+/** Local 'YYYY-MM-DD' for a timestamp. */
+export const dayKey = (ms: number) => {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export const startOfDay = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()

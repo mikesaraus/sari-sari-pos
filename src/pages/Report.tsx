@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useTranslation } from 'react-i18next'
 import { db, type Expense } from '../lib/db'
-import { addExpense, voidSale } from '../lib/actions'
-import { peso, startOfDay, toCentavos } from '../lib/money'
+import { addExpense, setOpeningCash, voidSale } from '../lib/actions'
+import { dayKey, peso, startOfDay, toCentavos, toPesoString } from '../lib/money'
 import { useSettings } from '../lib/settings'
 import { profitSummary } from '../lib/profit'
 import { AmountDisplay, AmountPad, Button, Modal, Page, PinGate, inputClass } from '../components/ui'
@@ -44,7 +44,10 @@ function ReportBody() {
   const [expenseType, setExpenseType] = useState<Expense['type'] | null>(null)
   const [amount, setAmount] = useState('')
   const [note, setNote] = useState('')
+  const [openingOpen, setOpeningOpen] = useState(false)
   const [from, to] = range(period)
+  const singleDay = period === 'today' || period === 'yesterday' // opening cash is per day
+  const day = dayKey(from)
 
   const data = useLiveQuery(async () => {
     const all = await db.sales.where('createdAt').between(from, to, true, false).toArray()
@@ -66,7 +69,9 @@ function ReportBody() {
     const spent = expenses.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amount, 0)
     const ownerTook = expenses.filter((e) => e.type === 'owner_take').reduce((s, e) => s + e.amount, 0)
     const collected = payments.reduce((s, e) => s + e.amount, 0)
+    const opening = singleDay ? (await db.cashDays.where('date').equals(day).first())?.openingCash : undefined
     return {
+      opening,
       total: sales.reduce((s, x) => s + x.total, 0),
       ...profitSummary(sales),
       count: sales.length,
@@ -74,7 +79,7 @@ function ReportBody() {
       top: [...items.values()].sort((a, b) => b.total - a.total).slice(0, 10),
       recent: all.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
     }
-  }, [from, to])
+  }, [from, to, singleDay, day])
 
   const periods: [Period, string][] = [['today', t('report.today')], ['yesterday', t('report.yesterday')], ['week', t('report.week')], ['month', t('report.month')]]
 
@@ -110,13 +115,28 @@ function ReportBody() {
           {advanced && (
             <section className="mb-4 rounded-2xl bg-white p-3 shadow">
               <h2 className="mb-2 text-xl font-extrabold">{t('report.cashDrawer')}</h2>
+              {singleDay && (
+                <div className="mb-1 flex items-center justify-between gap-2 border-b pb-2">
+                  {data.opening === undefined ? (
+                    <Button variant="secondary" className="w-full" onClick={() => { setAmount(''); setOpeningOpen(true) }}>💵 {t('report.setOpening')}</Button>
+                  ) : (
+                    <>
+                      <span className="text-lg">{t('report.openingCash')}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="text-lg tabular-nums">{peso(data.opening)}</span>
+                        <Button variant="ghost" onClick={() => { setAmount(toPesoString(data.opening ?? 0)); setOpeningOpen(true) }}>✏️ {t('report.changeOpening')}</Button>
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
               <Row label={t('report.cashSales')} value={data.byMethod.cash} />
               <Row label={t('report.utangCollected')} value={data.collected} />
               <Row label={t('report.expenses')} value={-data.spent} />
               <Row label={t('report.ownerTook')} value={-data.ownerTook} />
               <div className="mt-2 flex justify-between border-t pt-2 text-xl font-extrabold">
-                <span>{t('report.expectedCash')}</span>
-                <span className="tabular-nums">{peso(data.byMethod.cash + data.collected - data.spent - data.ownerTook)}</span>
+                <span>{data.opening === undefined ? t('report.expectedCash') : t('report.expectedInDrawer')}</span>
+                <span className="tabular-nums">{peso((data.opening ?? 0) + data.byMethod.cash + data.collected - data.spent - data.ownerTook)}</span>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <Button variant="secondary" onClick={() => { setAmount(''); setNote(''); setExpenseType('expense') }}>− {t('report.addExpense')}</Button>
@@ -151,6 +171,18 @@ function ReportBody() {
           )}
         </>
       )}
+
+      <Modal open={openingOpen} onClose={() => setOpeningOpen(false)} title={t('report.openingCash')}>
+        <p className="mb-3 text-lg">{t('report.openingHint')}</p>
+        <AmountDisplay value={amount} />
+        <AmountPad value={amount} onChange={setAmount} />
+        <Button className="mt-3 w-full text-xl" onClick={async () => {
+          const value = toCentavos(amount)
+          const before = await setOpeningCash(day, value)
+          setOpeningOpen(false)
+          toast(t('report.openingSaved', { amount: peso(value) }), () => { setOpeningCash(day, before) })
+        }}>✓ {t('common.save')}</Button>
+      </Modal>
 
       <Modal open={!!expenseType} onClose={() => setExpenseType(null)} title={expenseType === 'owner_take' ? t('report.ownerTook') : t('report.addExpense')}>
         <input className={`${inputClass} mb-3`} placeholder={expenseType === 'owner_take' ? t('report.ownerNote') : t('report.expenseNote')} value={note} onChange={(e) => setNote(e.target.value)} />

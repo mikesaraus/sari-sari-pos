@@ -117,7 +117,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {toast && (
         // Sits above the sticky Pay/Save bars, and taps pass through it (except Undo) so it never blocks the next sale.
-        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-3" role="status">
+        // Layered below modals (z-40), so an open modal covers it and its keypad can't be mistaken for Undo.
+        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[35] flex justify-center px-3" role="status">
           <div className="flex w-full max-w-lg items-center gap-3 rounded-2xl bg-slate-900/95 p-3 text-white shadow-xl">
             <span className="flex-1 text-lg font-bold">✓ {toast.message}</span>
             {toast.undo && (

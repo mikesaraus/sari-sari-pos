@@ -186,6 +186,24 @@ export async function addExpense(type: Expense['type'], amount: Centavos, note: 
   return e
 }
 
+/* ---------------- Cash drawer ---------------- */
+
+/** Set the opening cash for a day ('YYYY-MM-DD'). Returns the previous amount (undefined if none), for Undo. */
+export async function setOpeningCash(date: string, amount: Centavos | undefined): Promise<Centavos | undefined> {
+  return db.transaction('rw', db.cashDays, async () => {
+    const existing = await db.cashDays.where('date').equals(date).first()
+    const t = now()
+    if (amount === undefined) {
+      if (existing) await db.cashDays.delete(existing.id)
+    } else if (existing) {
+      await db.cashDays.update(existing.id, { openingCash: amount, updatedAt: t })
+    } else {
+      await db.cashDays.add({ id: uid(), date, openingCash: amount, createdAt: t, updatedAt: t })
+    }
+    return existing?.openingCash
+  })
+}
+
 /* ---------------- Backup ---------------- */
 
 const BACKUP_KEY = 'lastBackupAt'
