@@ -1,0 +1,7 @@
+@import "tailwindcss";
+
+/* Large base size for older users and readable text everywhere */
+html { font-size: 20px; }
+body { @apply bg-slate-50 text-slate-900 antialiased; -webkit-tap-highlight-color: transparent; }
+button { cursor: pointer; touch-action: manipulation; }
+input, select, textarea { font-size: 1rem; }

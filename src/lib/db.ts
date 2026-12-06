@@ -1,0 +1,119 @@
+import Dexie, { type EntityTable } from 'dexie'
+
+/** All money is stored as integer centavos to avoid rounding errors. */
+export type Centavos = number
+
+export interface ProductUnit {
+  id: string
+  name: string // e.g. "piece", "pack", "case"
+  factor: number // how many base units are in this unit (base unit = 1)
+  price: Centavos
+}
+
+export interface Product {
+  id: string
+  name: string
+  category: string
+  photo?: string // small JPEG data URL
+  baseUnit: string // smallest unit stock is counted in, e.g. "piece"
+  units: ProductUnit[] // units[0] is always the base unit (factor 1)
+  stock: number // in base units
+  cost: Centavos // cost per base unit (latest restock)
+  lowStock: number // warn at or below this stock (base units)
+  favorite: boolean
+  archived: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface SaleItem {
+  productId: string | null // null for "Other amount"
+  name: string
+  unitName: string
+  factor: number
+  qty: number
+  price: Centavos // per unit sold
+  cost: Centavos // per unit sold (cost per base × factor), for profit
+}
+
+export type PaymentMethod = 'cash' | 'gcash' | 'utang'
+
+export interface Sale {
+  id: string
+  items: SaleItem[]
+  total: Centavos
+  profit: Centavos
+  payment: PaymentMethod
+  cashReceived?: Centavos
+  customerId?: string
+  voided: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export type StockMoveType = 'sale' | 'restock' | 'adjust' | 'void'
+
+export interface StockMove {
+  id: string
+  productId: string
+  type: StockMoveType
+  qty: number // base units, negative = out
+  unitCost?: Centavos // per base unit, for restocks
+  note?: string
+  refId?: string // sale id
+  createdAt: number
+  updatedAt: number
+}
+
+export interface Customer {
+  id: string
+  name: string
+  phone: string
+  balance: Centavos // positive = they owe the store
+  createdAt: number
+  updatedAt: number
+}
+
+export interface UtangEntry {
+  id: string
+  customerId: string
+  type: 'charge' | 'payment'
+  amount: Centavos
+  saleId?: string
+  note?: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface Expense {
+  id: string
+  type: 'expense' | 'owner_take'
+  amount: Centavos
+  note: string
+  createdAt: number
+  updatedAt: number
+}
+
+export const db = new Dexie('tindahan-pos') as Dexie & {
+  products: EntityTable<Product, 'id'>
+  sales: EntityTable<Sale, 'id'>
+  stockMoves: EntityTable<StockMove, 'id'>
+  customers: EntityTable<Customer, 'id'>
+  utang: EntityTable<UtangEntry, 'id'>
+  expenses: EntityTable<Expense, 'id'>
+}
+
+// UUID ids + updatedAt on every row so cloud sync can be added later.
+db.version(1).stores({
+  products: 'id, name, category, archived, updatedAt',
+  sales: 'id, createdAt, customerId, updatedAt',
+  stockMoves: 'id, productId, createdAt, updatedAt',
+  customers: 'id, name, updatedAt',
+  utang: 'id, customerId, createdAt, updatedAt',
+  expenses: 'id, createdAt, updatedAt',
+})
+
+export const uid = () => crypto.randomUUID()
+export const now = () => Date.now()
+
+export const ALL_TABLES = ['products', 'sales', 'stockMoves', 'customers', 'utang', 'expenses'] as const

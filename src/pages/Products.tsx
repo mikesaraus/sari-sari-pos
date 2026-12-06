@@ -1,0 +1,273 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useTranslation } from 'react-i18next'
+import { db, uid, type Product, type ProductUnit } from '../lib/db'
+import { archiveProduct, newProduct, restock, saveProduct, setStockCount } from '../lib/actions'
+import { peso, toCentavos, toPesoString } from '../lib/money'
+import { resizeImage } from '../lib/photo'
+import { useSettings } from '../lib/settings'
+import { AmountPad, Button, Field, Modal, Page, PinGate, ProductImage, inputClass, useToast } from '../components/ui'
+
+/** "26 piece (2 pack + 2)": shows stock in the largest unit too. */
+export function stockLabel(p: Product) {
+  const big = [...p.units].sort((a, b) => b.factor - a.factor)[0]
+  const base = `${p.stock} ${p.baseUnit}`
+  if (!big || big.factor <= 1 || p.stock < big.factor) return base
+  const whole = Math.floor(p.stock / big.factor)
+  const rest = p.stock % big.factor
+  return `${base} (${whole} ${big.name}${rest ? ` + ${rest}` : ''})`
+}
+
+export function ProductList() {
+  const { t } = useTranslation()
+  const [params, setParams] = useSearchParams()
+  const lowOnly = params.get('low') === '1'
+  const [search, setSearch] = useState('')
+  const products = useLiveQuery(() => db.products.filter((p) => !p.archived).toArray(), []) ?? []
+  const q = search.trim().toLowerCase()
+  const list = products
+    .filter((p) => p.name.toLowerCase().includes(q) && (!lowOnly || p.stock <= p.lowStock))
+    .sort((a, b) => a.name.localeCompare(b.name))
+
+  return (
+    <Page title={t('nav.products')}>
+      <div className="mb-3 flex gap-2">
+        <input className={inputClass} placeholder={`🔍 ${t('products.search')}`} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Link to="/products/new" className="flex min-h-14 shrink-0 items-center rounded-2xl bg-green-700 px-5 font-bold text-white">+ {t('products.add')}</Link>
+      </div>
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        <Button variant={lowOnly ? 'secondary' : 'primary'} onClick={() => setParams({})}>{t('products.all')} ({products.length})</Button>
+        <Button variant={lowOnly ? 'warning' : 'secondary'} onClick={() => setParams({ low: '1' })}>⚠️ {t('products.lowOnly')}</Button>
+      </div>
+      <ul className="grid gap-2">
+        {list.map((p) => (
+          <li key={p.id}>
+            <Link to={`/products/${p.id}`} className="flex items-center gap-3 rounded-2xl bg-white p-2 shadow active:bg-slate-100">
+              <ProductImage photo={p.photo} name={p.name} className="!w-16 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-lg font-bold">{p.name}</div>
+                <div className={p.stock <= p.lowStock ? 'font-bold text-red-700' : 'text-slate-600'}>
+                  {p.stock <= p.lowStock && '⚠️ '}{stockLabel(p)}
+                </div>
+              </div>
+              <div className="text-xl font-extrabold text-green-700">{peso(p.units[0].price)}</div>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {list.length === 0 && <p className="mt-6 text-center text-lg text-slate-600">{lowOnly ? t('products.noLow') : t('products.empty')}</p>}
+    </Page>
+  )
+}
+
+interface UnitForm { id: string; name: string; factor: string; price: string }
+
+export function ProductEdit() {
+  const { id = 'new' } = useParams()
+  const { unlocked, unlock } = useSettings()
+  return <PinGate unlocked={unlocked} onUnlock={unlock}><ProductForm id={id} /></PinGate>
+}
+
+function ProductForm({ id }: { id: string }) {
+  const { t } = useTranslation()
+  const { advanced } = useSettings()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const isNew = id === 'new'
+
+  const existing = useLiveQuery(() => (isNew ? undefined : db.products.get(id)), [id])
+  const categories = useLiveQuery(async () => [...new Set((await db.products.toArray()).map((p) => p.category).filter(Boolean))].sort(), []) ?? []
+
+  const [p, setP] = useState<Product | null>(isNew ? newProduct() : null)
+  const [units, setUnits] = useState<UnitForm[]>([])
+  const [cost, setCost] = useState('')
+  const [startStock, setStartStock] = useState('')
+  const [restockOpen, setRestockOpen] = useState(false)
+  const [countOpen, setCountOpen] = useState(false)
+
+  // Load the product into the form once.
+  useEffect(() => {
+    const src = isNew ? p : existing
+    if (!src || units.length) return
+    if (!isNew) setP(src)
+    setUnits(src.units.map((u) => ({ id: u.id, name: u.name, factor: String(u.factor), price: toPesoString(u.price) })))
+    setCost(toPesoString(src.cost))
+  }, [existing, isNew, p, units.length])
+
+  if (!p || !units.length) return <Page title={t('products.edit')}><p>…</p></Page>
+
+  const set = (patch: Partial<Product>) => setP({ ...p, ...patch })
+  const setUnit = (i: number, patch: Partial<UnitForm>) => setUnits(units.map((u, j) => (j === i ? { ...u, ...patch } : u)))
+  const live = existing ?? p // stock comes from the DB so restocks show immediately
+
+  const valid = p.name.trim() && toCentavos(units[0].price) > 0
+
+  const save = async () => {
+    const parsed: ProductUnit[] = units
+      .filter((u, i) => i === 0 || (u.name.trim() && Number(u.factor) > 1))
+      .map((u, i) => ({ id: u.id, name: u.name.trim(), factor: i === 0 ? 1 : Math.round(Number(u.factor)), price: toCentavos(u.price) }))
+    const product: Product = { ...p, name: p.name.trim(), category: p.category.trim(), units: parsed, cost: toCentavos(cost), stock: live.stock }
+    await saveProduct(product)
+    if (isNew && Number(startStock) > 0) await setStockCount(product.id, Math.round(Number(startStock)), 'Starting stock')
+    toast(t('products.saved', { name: product.name }))
+    navigate(-1)
+  }
+
+  const onPhoto = async (file?: File) => {
+    if (file) set({ photo: await resizeImage(file) })
+  }
+
+  return (
+    <Page title={isNew ? t('products.add') : t('products.edit')}>
+      <div className="mb-4 flex items-center gap-3">
+        <div className="w-28 shrink-0"><ProductImage photo={p.photo} name={p.name || '?'} /></div>
+        <div className="grid flex-1 gap-2">
+          <label className="flex min-h-14 cursor-pointer items-center justify-center rounded-2xl border-2 border-slate-300 bg-white px-4 font-bold">
+            📷 {t('products.takePhoto')}
+            <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => onPhoto(e.target.files?.[0])} />
+          </label>
+          {p.photo && <Button variant="ghost" onClick={() => set({ photo: undefined })}>{t('products.removePhoto')}</Button>}
+        </div>
+      </div>
+
+      <Field label={t('products.name')}>
+        <input className={inputClass} value={p.name} onChange={(e) => set({ name: e.target.value })} placeholder={t('products.namePlaceholder')} />
+      </Field>
+
+      <Field label={t('products.price', { unit: units[0].name || t('products.unitDefault') })}>
+        <input className={inputClass} inputMode="decimal" value={units[0].price} onChange={(e) => setUnit(0, { price: e.target.value })} placeholder="0" />
+      </Field>
+
+      {isNew && (
+        <Field label={t('products.startStock')} hint={t('products.startStockHint')}>
+          <input className={inputClass} inputMode="numeric" value={startStock} onChange={(e) => setStartStock(e.target.value.replace(/\D/g, ''))} placeholder="0" />
+        </Field>
+      )}
+
+      {!isNew && (
+        <div className="mb-4 rounded-2xl bg-white p-4 shadow">
+          <div className="font-bold text-slate-600">{t('products.stockNow')}</div>
+          <div className={`mb-3 text-3xl font-extrabold ${live.stock <= p.lowStock ? 'text-red-700' : ''}`}>{stockLabel(live)}</div>
+          <div className="grid grid-cols-2 gap-2">
+            <Button onClick={() => setRestockOpen(true)}>+ {t('products.addStock')}</Button>
+            <Button variant="secondary" onClick={() => setCountOpen(true)}>🔢 {t('products.countStock')}</Button>
+          </div>
+        </div>
+      )}
+
+      {advanced && (
+        <section className="mb-4 rounded-2xl border-2 border-slate-200 p-3">
+          <h2 className="mb-3 text-xl font-extrabold">{t('products.advanced')}</h2>
+          <Field label={t('products.baseUnit')} hint={t('products.baseUnitHint')}>
+            <input className={inputClass} value={p.baseUnit} onChange={(e) => { set({ baseUnit: e.target.value }); setUnit(0, { name: e.target.value }) }} />
+          </Field>
+          <Field label={t('products.cost', { unit: p.baseUnit })} hint={t('products.costHint')}>
+            <input className={inputClass} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0" />
+          </Field>
+          {toCentavos(cost) > 0 && toCentavos(units[0].price) > 0 && (
+            <p className="-mt-2 mb-4 font-bold text-green-700">{t('products.profitEach', { amount: peso(toCentavos(units[0].price) - toCentavos(cost)) })}</p>
+          )}
+          <Field label={t('products.category')}>
+            <input className={inputClass} list="cats" value={p.category} onChange={(e) => set({ category: e.target.value })} placeholder={t('products.categoryPlaceholder')} />
+            <datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist>
+          </Field>
+          <Field label={t('products.lowStockAt')}>
+            <input className={inputClass} inputMode="numeric" value={p.lowStock} onChange={(e) => set({ lowStock: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
+          </Field>
+          <label className="mb-4 flex min-h-14 items-center gap-3 font-bold">
+            <input type="checkbox" className="h-7 w-7" checked={p.favorite} onChange={(e) => set({ favorite: e.target.checked })} />
+            ⭐ {t('products.favorite')}
+          </label>
+
+          <h3 className="mb-1 text-lg font-extrabold">{t('products.otherUnits')}</h3>
+          <p className="mb-2 text-sm text-slate-600">{t('products.otherUnitsHint', { base: p.baseUnit })}</p>
+          {units.slice(1).map((u, k) => {
+            const i = k + 1
+            return (
+              <div key={u.id} className="unit-row mb-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-2">
+                <div className="col-span-2 flex items-end gap-2">
+                  <label className="flex-1"><span className="text-sm font-bold">{t('products.unitName')}</span><input className={inputClass} value={u.name} onChange={(e) => setUnit(i, { name: e.target.value })} placeholder="pack" /></label>
+                  <Button variant="ghost" aria-label={t('common.remove')} onClick={() => setUnits(units.filter((_, j) => j !== i))}>✕ {t('common.remove')}</Button>
+                </div>
+                <label><span className="text-sm font-bold">{t('products.unitFactor', { base: p.baseUnit })}</span><input className={inputClass} inputMode="numeric" value={u.factor} onChange={(e) => setUnit(i, { factor: e.target.value.replace(/\D/g, '') })} /></label>
+                <label><span className="text-sm font-bold">{t('products.unitPrice')}</span><input className={inputClass} inputMode="decimal" value={u.price} onChange={(e) => setUnit(i, { price: e.target.value })} /></label>
+              </div>
+            )
+          })}
+          <Button variant="secondary" className="w-full" onClick={() => setUnits([...units, { id: uid(), name: '', factor: '', price: '' }])}>+ {t('products.addUnit')}</Button>
+        </section>
+      )}
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white p-3">
+        <div className="mx-auto flex max-w-3xl gap-2">
+          {!isNew && (
+            <Button variant="secondary" onClick={async () => { await archiveProduct(p.id); toast(t('products.removed', { name: p.name }), () => archiveProduct(p.id, false)); navigate(-1) }}>
+              🗑 {t('common.remove')}
+            </Button>
+          )}
+          <Button className="flex-1 text-xl" disabled={!valid} onClick={save}>✓ {t('common.save')}</Button>
+        </div>
+      </div>
+
+      {!isNew && restockOpen && <RestockModal product={live} onClose={() => setRestockOpen(false)} />}
+      {!isNew && countOpen && <CountModal product={live} onClose={() => setCountOpen(false)} />}
+    </Page>
+  )
+}
+
+function RestockModal({ product, onClose }: { product: Product; onClose: () => void }) {
+  const { t } = useTranslation()
+  const { advanced } = useSettings()
+  const toast = useToast()
+  const [unit, setUnit] = useState(product.units[product.units.length - 1]) // default to the biggest unit
+  const [qty, setQty] = useState('')
+  const [cost, setCost] = useState('')
+  const n = Number(qty) || 0
+
+  return (
+    <Modal open onClose={onClose} title={`${t('products.addStock')}: ${product.name}`}>
+      {product.units.length > 1 && (
+        <div className="mb-3 grid grid-cols-3 gap-2">
+          {product.units.map((u) => (
+            <button key={u.id} onClick={() => setUnit(u)} className={`min-h-14 rounded-2xl border-2 font-bold ${unit.id === u.id ? 'border-green-700 bg-green-700 text-white' : 'border-slate-300 bg-white'}`}>{u.name}</button>
+          ))}
+        </div>
+      )}
+      <div className="mb-3 rounded-2xl bg-slate-100 p-3 text-center">
+        <div className="text-5xl font-extrabold">{n || 0} <span className="text-2xl">{unit.name}</span></div>
+        {unit.factor > 1 && n > 0 && <div className="text-slate-600">= {n * unit.factor} {product.baseUnit}</div>}
+      </div>
+      <AmountPad allowDecimal={false} value={qty} onChange={setQty} />
+      {advanced && (
+        <Field label={t('products.restockCost', { unit: unit.name })} hint={t('products.restockCostHint')}>
+          <input className={`${inputClass} mt-3`} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0" />
+        </Field>
+      )}
+      <Button className="mt-3 w-full text-xl" disabled={n <= 0} onClick={async () => {
+        await restock(product.id, n, unit, toCentavos(cost) || undefined)
+        toast(t('products.stockAdded', { qty: n, unit: unit.name }))
+        onClose()
+      }}>✓ {t('common.save')}</Button>
+    </Modal>
+  )
+}
+
+function CountModal({ product, onClose }: { product: Product; onClose: () => void }) {
+  const { t } = useTranslation()
+  const toast = useToast()
+  const [value, setValue] = useState('')
+  return (
+    <Modal open onClose={onClose} title={t('products.countStock')}>
+      <p className="mb-2 text-lg">{t('products.countHint', { unit: product.baseUnit })}</p>
+      <div className="mb-3 rounded-2xl bg-slate-100 p-3 text-right text-5xl font-extrabold">{value || '0'} <span className="text-2xl">{product.baseUnit}</span></div>
+      <AmountPad allowDecimal={false} value={value} onChange={setValue} />
+      <Button className="mt-3 w-full text-xl" disabled={value === ''} onClick={async () => {
+        const before = product.stock
+        await setStockCount(product.id, Number(value))
+        toast(t('products.countSaved'), () => setStockCount(product.id, before, 'Undo count'))
+        onClose()
+      }}>✓ {t('common.save')}</Button>
+    </Modal>
+  )
+}

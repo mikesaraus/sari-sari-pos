@@ -1,0 +1,272 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useTranslation } from 'react-i18next'
+import { db, type Customer, type PaymentMethod, type Product, type ProductUnit, type SaleItem } from '../lib/db'
+import { addCustomer, cartTotal, completeSale, voidSale } from '../lib/actions'
+import { peso, toCentavos } from '../lib/money'
+import { useSettings } from '../lib/settings'
+import { AmountDisplay, AmountPad, Button, Modal, Page, ProductImage, inputClass, useToast } from '../components/ui'
+
+type CartLine = SaleItem & { key: string }
+
+const CART_KEY = 'cart'
+const loadCart = (): CartLine[] => {
+  try { return JSON.parse(sessionStorage.getItem(CART_KEY) || '[]') } catch { return [] }
+}
+
+const BILLS = [20, 50, 100, 200, 500, 1000]
+
+export default function Sell() {
+  const { t } = useTranslation()
+  const { advanced } = useSettings()
+  const toast = useToast()
+
+  const [cart, setCart] = useState<CartLine[]>(loadCart)
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('')
+  const [unitPick, setUnitPick] = useState<Product | null>(null)
+  const [showCart, setShowCart] = useState(false)
+  const [showOther, setShowOther] = useState(false)
+  const [showPay, setShowPay] = useState(false)
+
+  useEffect(() => { sessionStorage.setItem(CART_KEY, JSON.stringify(cart)) }, [cart])
+
+  const products = useLiveQuery(() => db.products.filter((p) => !p.archived).toArray(), []) ?? []
+  const categories = useMemo(() => [...new Set(products.map((p) => p.category).filter(Boolean))].sort(), [products])
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return products
+      .filter((p) => (!q || p.name.toLowerCase().includes(q)) && (!category || p.category === category))
+      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
+  }, [products, search, category])
+
+  const total = cartTotal(cart)
+  const count = cart.reduce((s, l) => s + l.qty, 0)
+
+  const add = (p: Product, u: ProductUnit) => {
+    const key = `${p.id}:${u.id}`
+    setCart((c) => {
+      const existing = c.find((l) => l.key === key)
+      if (existing) return c.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l))
+      return [...c, { key, productId: p.id, name: p.name, unitName: u.name, factor: u.factor, qty: 1, price: u.price, cost: p.cost * u.factor }]
+    })
+    setUnitPick(null)
+  }
+
+  const tapProduct = (p: Product) => (p.units.length > 1 ? setUnitPick(p) : add(p, p.units[0]))
+
+  const changeQty = (key: string, delta: number) =>
+    setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: l.qty + delta } : l)).filter((l) => l.qty > 0))
+
+  const finish = async (payment: PaymentMethod, cashReceived?: number, customer?: Customer) => {
+    const sale = await completeSale({ items: cart.map(({ key: _k, ...i }) => i), payment, cashReceived, customerId: customer?.id })
+    const previousCart = cart
+    setCart([])
+    setShowPay(false)
+    setShowCart(false)
+    const msg = payment === 'utang' ? t('sell.savedUtang', { amount: peso(sale.total), name: customer?.name }) : t('sell.saved', { amount: peso(sale.total) })
+    toast(msg, async () => { await voidSale(sale.id); setCart(previousCart) })
+  }
+
+  return (
+    <Page title={t('nav.sell')}>
+      <input className={`${inputClass} mb-3`} placeholder={`🔍 ${t('sell.search')}`} value={search} onChange={(e) => setSearch(e.target.value)} />
+
+      {advanced && categories.length > 0 && (
+        <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
+          {['', ...categories].map((c) => (
+            <button key={c || 'all'} onClick={() => setCategory(c)} className={`min-h-12 shrink-0 rounded-full border-2 px-4 font-bold ${category === c ? 'border-green-700 bg-green-700 text-white' : 'border-slate-300 bg-white'}`}>
+              {c || t('sell.all')}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
+        <button onClick={() => setShowOther(true)} className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-400 bg-white p-2 active:bg-slate-100">
+          <span className="text-4xl">✏️</span>
+          <span className="mt-1 text-center font-bold leading-tight">{t('sell.otherAmount')}</span>
+        </button>
+        {shown.map((p) => {
+          const inCart = cart.filter((l) => l.productId === p.id).reduce((s, l) => s + l.qty, 0)
+          return (
+            <button key={p.id} onClick={() => tapProduct(p)} className="relative flex flex-col rounded-2xl bg-white p-2 text-left shadow active:scale-95">
+              <ProductImage photo={p.photo} name={p.name} />
+              <span className="mt-1 line-clamp-2 text-base font-bold leading-tight">{p.name}</span>
+              <span className="text-lg font-extrabold text-green-700">{peso(p.units[0].price)}{p.units.length > 1 && '+'}</span>
+              {p.stock <= 0 && <span className="absolute left-1 top-1 rounded-lg bg-red-600 px-2 text-sm font-bold text-white">{t('sell.out')}</span>}
+              {inCart > 0 && <span className="absolute right-1 top-1 flex h-9 min-w-9 items-center justify-center rounded-full bg-green-700 px-2 text-lg font-extrabold text-white">{inCart}</span>}
+            </button>
+          )
+        })}
+      </div>
+      {products.length === 0 && <p className="mt-6 text-center text-lg text-slate-600">{t('sell.noProducts')}</p>}
+
+      {/* Sticky cart bar */}
+      {cart.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.1)]">
+          <div className="mx-auto flex max-w-3xl gap-2">
+            <Button variant="secondary" className="text-lg" onClick={() => setShowCart(true)}>🧺 {count}</Button>
+            <Button className="flex-1 text-2xl" onClick={() => setShowPay(true)}>{t('sell.pay')} {peso(total)}</Button>
+          </div>
+        </div>
+      )}
+
+      {/* Choose unit: pack vs piece (tingi) */}
+      <Modal open={!!unitPick} onClose={() => setUnitPick(null)} title={unitPick?.name ?? ''}>
+        <div className="grid gap-2">
+          {unitPick?.units.map((u) => (
+            <Button key={u.id} variant="secondary" className="flex justify-between text-2xl" onClick={() => add(unitPick, u)}>
+              <span>1 {u.name}</span><span className="text-green-700">{peso(u.price)}</span>
+            </Button>
+          ))}
+        </div>
+      </Modal>
+
+      <Modal open={showCart} onClose={() => setShowCart(false)} title={t('sell.cart')}>
+        <ul className="mb-3 divide-y">
+          {cart.map((l) => (
+            <li key={l.key} className="flex items-center gap-2 py-2">
+              <div className="flex-1">
+                <div className="font-bold">{l.name}</div>
+                <div className="text-slate-600">{peso(l.price)} / {l.unitName}</div>
+              </div>
+              <Button variant="secondary" className="w-14 text-2xl" onClick={() => changeQty(l.key, -1)} aria-label={t('sell.less')}>−</Button>
+              <span className="w-10 text-center text-2xl font-extrabold">{l.qty}</span>
+              <Button variant="secondary" className="w-14 text-2xl" onClick={() => changeQty(l.key, 1)} aria-label={t('sell.more')}>+</Button>
+            </li>
+          ))}
+        </ul>
+        <div className="mb-3 flex justify-between text-2xl font-extrabold"><span>{t('sell.total')}</span><span>{peso(total)}</span></div>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="secondary" onClick={() => { const prev = cart; setCart([]); setShowCart(false); toast(t('sell.cleared'), () => setCart(prev)) }}>🗑 {t('sell.clear')}</Button>
+          <Button onClick={() => { setShowCart(false); setShowPay(true) }}>{t('sell.pay')}</Button>
+        </div>
+      </Modal>
+
+      <OtherAmount open={showOther} onClose={() => setShowOther(false)} onAdd={(amount, note) => {
+        setCart((c) => [...c, { key: crypto.randomUUID(), productId: null, name: note || t('sell.otherAmount'), unitName: '-', factor: 1, qty: 1, price: amount, cost: 0 }])
+        setShowOther(false)
+      }} />
+
+      {showPay && <PayModal total={total} onClose={() => setShowPay(false)} onFinish={finish} />}
+    </Page>
+  )
+}
+
+function OtherAmount({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (amount: number, note: string) => void }) {
+  const { t } = useTranslation()
+  const [value, setValue] = useState('')
+  const [note, setNote] = useState('')
+  useEffect(() => { if (open) { setValue(''); setNote('') } }, [open])
+  return (
+    <Modal open={open} onClose={onClose} title={t('sell.otherAmount')}>
+      <input className={`${inputClass} mb-3`} placeholder={t('sell.otherNote')} value={note} onChange={(e) => setNote(e.target.value)} />
+      <AmountDisplay value={value} />
+      <AmountPad value={value} onChange={setValue} />
+      <Button className="mt-3 w-full text-xl" disabled={!toCentavos(value)} onClick={() => onAdd(toCentavos(value), note.trim())}>+ {t('sell.addToCart')}</Button>
+    </Modal>
+  )
+}
+
+function PayModal({ total, onClose, onFinish }: { total: number; onClose: () => void; onFinish: (m: PaymentMethod, cash?: number, c?: Customer) => Promise<void> }) {
+  const { t } = useTranslation()
+  const { settings } = useSettings()
+  const [method, setMethod] = useState<PaymentMethod>('cash')
+  const [received, setReceived] = useState(0) // centavos
+  const [typing, setTyping] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [customerSearch, setCustomerSearch] = useState('')
+
+  const customers = useLiveQuery(() => db.customers.orderBy('name').toArray(), []) ?? []
+  const matches = customers.filter((c) => c.name.toLowerCase().includes(customerSearch.trim().toLowerCase()))
+  const cash = typing ? toCentavos(typed) : received
+  const change = cash - total
+
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    try { await fn() } finally { setBusy(false) }
+  }
+
+  const methods: [PaymentMethod, string, string][] = [['cash', '💵', t('pay.cash')], ['gcash', '📱', t('pay.gcash')], ['utang', '📒', t('pay.utang')]]
+
+  return (
+    <Modal open onClose={onClose} title={`${t('sell.total')}: ${peso(total)}`}>
+      <div className="mb-4 grid grid-cols-3 gap-2">
+        {methods.map(([m, icon, label]) => (
+          <button key={m} onClick={() => setMethod(m)} className={`flex min-h-16 flex-col items-center justify-center rounded-2xl border-2 px-1 text-lg font-bold ${method === m ? 'border-green-700 bg-green-700 text-white' : 'border-slate-300 bg-white'}`}>
+            <span aria-hidden>{icon}</span>{label}
+          </button>
+        ))}
+      </div>
+
+      {method === 'cash' && (
+        <>
+          <p className="mb-2 font-bold">{t('pay.received')}</p>
+          {typing ? (
+            <>
+              <AmountDisplay value={typed} />
+              <AmountPad value={typed} onChange={setTyped} />
+            </>
+          ) : (
+            <>
+              <div className="mb-2 grid grid-cols-3 gap-2">
+                {BILLS.map((b) => (
+                  <Button key={b} variant="secondary" className="!px-1 text-2xl" onClick={() => setReceived((r) => r + b * 100)}>₱{b}</Button>
+                ))}
+              </div>
+              <div className="mb-3 grid grid-cols-3 gap-2">
+                <Button variant="secondary" onClick={() => setReceived(total)}>{t('pay.exact')}</Button>
+                <Button variant="secondary" onClick={() => { setTyping(true); setTyped('') }}>⌨️ {t('pay.type')}</Button>
+                <Button variant="secondary" onClick={() => setReceived(0)}>{t('pay.reset')}</Button>
+              </div>
+              <div className="mb-2 text-right text-xl">{t('pay.received')}: <b className="tabular-nums">{peso(received)}</b></div>
+            </>
+          )}
+          <div className={`my-3 rounded-2xl p-4 text-center ${change >= 0 && cash > 0 ? 'bg-green-100' : 'bg-slate-100'}`}>
+            <div className="text-xl font-bold">{t('pay.change')}</div>
+            <div className="text-6xl font-extrabold tabular-nums">{cash > 0 && change >= 0 ? peso(change) : '—'}</div>
+            {cash > 0 && change < 0 && <div className="text-lg font-bold text-red-700">{t('pay.short', { amount: peso(-change) })}</div>}
+          </div>
+          <Button className="w-full text-2xl" disabled={busy || (cash > 0 && change < 0)} onClick={() => run(() => onFinish('cash', cash || total))}>
+            ✓ {t('pay.done')}
+          </Button>
+        </>
+      )}
+
+      {method === 'gcash' && (
+        <>
+          {settings.gcashQr ? (
+            <img src={settings.gcashQr} alt="GCash QR" className="mx-auto mb-2 max-h-80 rounded-xl" />
+          ) : (
+            <p className="mb-3 rounded-xl bg-slate-100 p-3">{t('pay.noQr')}</p>
+          )}
+          {settings.gcashName && <p className="mb-3 text-center text-lg font-bold">{settings.gcashName}</p>}
+          <p className="mb-3 text-center text-lg">{t('pay.gcashCheck', { amount: peso(total) })}</p>
+          <Button className="w-full text-2xl" disabled={busy} onClick={() => run(() => onFinish('gcash'))}>✓ {t('pay.paid')}</Button>
+        </>
+      )}
+
+      {method === 'utang' && (
+        <>
+          <input className={`${inputClass} mb-2`} placeholder={`🔍 ${t('pay.customerSearch')}`} value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} />
+          <div className="mb-2 grid max-h-72 gap-2 overflow-y-auto">
+            {matches.map((c) => (
+              <Button key={c.id} variant="secondary" disabled={busy} className="flex justify-between text-lg" onClick={() => run(() => onFinish('utang', undefined, c))}>
+                <span>{c.name}</span><span className="text-red-700">{peso(c.balance)}</span>
+              </Button>
+            ))}
+          </div>
+          {customerSearch.trim() && !customers.some((c) => c.name.toLowerCase() === customerSearch.trim().toLowerCase()) && (
+            <Button variant="warning" disabled={busy} className="w-full text-lg" onClick={() => run(async () => onFinish('utang', undefined, await addCustomer(customerSearch)))}>
+              + {t('pay.newCustomer', { name: customerSearch.trim() })}
+            </Button>
+          )}
+          {!customerSearch && customers.length === 0 && <p className="text-slate-600">{t('pay.typeName')}</p>}
+        </>
+      )}
+    </Modal>
+  )
+}

@@ -1,0 +1,16 @@
+import type { Centavos } from './db'
+
+const fmt = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 0, maximumFractionDigits: 2 })
+
+/** ₱1,234 or ₱12.50 */
+export const peso = (c: Centavos) => fmt.format(c / 100)
+
+/** "12.50" -> 1250. Returns 0 for empty or invalid input. */
+export const toCentavos = (s: string | number) => {
+  const n = typeof s === 'number' ? s : parseFloat(s.replace(/[^0-9.]/g, ''))
+  return Number.isFinite(n) ? Math.round(n * 100) : 0
+}
+
+export const toPesoString = (c: Centavos) => (c ? String(c / 100) : '')
+
+export const startOfDay = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
