@@ -17,13 +17,14 @@ export async function tapPad(page: Page, digits: string) {
   for (const d of digits) await page.getByRole('button', { name: d, exact: true }).click()
 }
 
-export async function addProduct(page: Page, p: { name: string; price: string; cost?: string; stock?: string }) {
+export async function addProduct(page: Page, p: { name: string; price: string; cost?: string; stock?: string; expiry?: string }) {
   await page.goto('#/products') // come from the list like a user, so Save's "go back" lands there
   await page.getByRole('link', { name: /Add product/ }).click()
   await page.getByLabel('Product name').fill(p.name)
   await page.getByLabel(/Selling price/).fill(p.price)
   if (p.cost) await page.getByLabel(/Your cost/).fill(p.cost)
   if (p.stock) await page.getByLabel(/How many do you have now/).fill(p.stock)
+  if (p.expiry) await page.getByLabel(/Expiry date \(soonest/).fill(p.expiry) // Advanced mode only
   await page.getByRole('button', { name: /Save/ }).click()
   await expect(page.getByText(`Saved ${p.name}`)).toBeVisible()
 }
@@ -39,12 +40,23 @@ export async function sellCash(page: Page, name: string, times = 1) {
   await expect(page.getByText(/Sale saved/)).toBeVisible()
 }
 
-export async function setPin(page: Page, pin: string) {
+/** Change app settings directly (e.g. { mode: 'advanced' } or { pin: '1234' }), then reload. */
+export async function setSettings(page: Page, patch: Record<string, unknown>) {
+  if (page.url() === 'about:blank') await page.goto('./')
   await page.evaluate((p) => {
     const s = JSON.parse(localStorage.getItem('settings') || '{}')
-    localStorage.setItem('settings', JSON.stringify({ ...s, pin: p }))
-  }, pin)
+    localStorage.setItem('settings', JSON.stringify({ ...s, ...p }))
+  }, patch)
   await page.reload()
+}
+
+export const setPin = (page: Page, pin: string) => setSettings(page, { pin })
+
+/** A local 'YYYY-MM-DD' date `days` from today (negative = in the past). */
+export function dayFromToday(days: number) {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 /** The Home summary card (sales, profit, unpaid utang). */

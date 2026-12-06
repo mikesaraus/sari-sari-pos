@@ -6,6 +6,7 @@ import { peso, startOfDay } from '../lib/money'
 import { lastBackupAt } from '../lib/actions'
 import { useSettings } from '../lib/settings'
 import { profitSummary } from '../lib/profit'
+import { expiresSoon } from '../lib/expiry'
 
 const DAY = 86_400_000
 
@@ -32,6 +33,7 @@ export default function Home() {
       count: sales.length,
       utang: customers.reduce((s, c) => s + Math.max(0, c.balance), 0),
       lowStock: products.filter((p) => p.stock <= p.lowStock).length,
+      expiring: products.filter((p) => expiresSoon(p)).length,
       hasProducts: products.length > 0,
       needsBackup: products.length > 0 && Date.now() - lastBackupAt() > 7 * DAY,
     }
@@ -73,6 +75,11 @@ export default function Home() {
       {!!stats?.lowStock && (
         <Link to="/products?low=1" className="mb-3 block rounded-2xl bg-amber-100 p-4 text-lg font-bold text-amber-900">
           ⚠️ {t('home.lowStock', { count: stats.lowStock })} →
+        </Link>
+      )}
+      {!!stats?.expiring && (
+        <Link to="/products?exp=1" className="mb-3 block rounded-2xl bg-orange-100 p-4 text-lg font-bold text-orange-900">
+          ⏰ {t('home.expiring', { count: stats.expiring })} →
         </Link>
       )}
       {stats?.needsBackup && (

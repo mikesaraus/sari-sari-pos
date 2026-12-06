@@ -34,3 +34,20 @@ test('Other amount starts empty every time it opens', async ({ page }) => {
   await expect(page.getByPlaceholder(/What is it/)).toHaveValue('')
   await expect(page.getByRole('button', { name: /Add/ })).toBeDisabled()
 })
+
+test('a new cost entered in Add stock is kept when the form is saved', async ({ page }) => {
+  await addProduct(page, { name: 'Shampoo', price: '8', cost: '6', stock: '10' })
+  await page.goto('#/products')
+  await page.getByRole('link', { name: /Shampoo/ }).click()
+  await page.getByRole('button', { name: /Add stock/ }).click()
+  const dialog = page.getByRole('dialog')
+  await tapPad(page, '12')
+  await dialog.getByLabel(/Price you paid per/).fill('7')
+  await dialog.getByRole('button', { name: /Save/ }).click()
+  await expect(page.getByLabel(/Your cost/)).toHaveValue('7')
+
+  await page.getByRole('button', { name: /Save/ }).click()
+  await expect(page.getByText('Saved Shampoo')).toBeVisible()
+  await page.getByRole('link', { name: /Shampoo/ }).click()
+  await expect(page.getByLabel(/Your cost/)).toHaveValue('7')
+})

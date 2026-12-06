@@ -20,6 +20,7 @@ export interface Product {
   stock: number // in base units
   cost: Centavos // cost per base unit (latest restock)
   lowStock: number // warn at or below this stock (base units)
+  expiry?: string // 'YYYY-MM-DD', soonest expiry date of what is on the shelf (optional)
   favorite: boolean
   archived: boolean
   createdAt: number

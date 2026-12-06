@@ -1,5 +1,6 @@
 import { db, uid, now, ALL_TABLES, type Centavos, type Customer, type Expense, type PaymentMethod, type Product, type ProductUnit, type Sale, type SaleItem } from './db'
 import { itemsProfit } from './profit'
+import { soonest } from './expiry'
 
 /* ---------------- Products ---------------- */
 
@@ -22,8 +23,12 @@ export async function archiveProduct(id: string, archived = true) {
   await db.products.update(id, { archived, updatedAt: now() })
 }
 
-/** Add stock. qty is in `unit`; costPerUnit (optional) is what was paid per `unit`. */
-export async function restock(productId: string, qty: number, unit: ProductUnit, costPerUnit?: Centavos) {
+/**
+ * Add stock. qty is in `unit`; costPerUnit (optional) is what was paid per `unit`.
+ * expiry (optional, 'YYYY-MM-DD') is this batch's date: the product keeps the soonest date still on
+ * the shelf, or takes the new date if the shelf was empty.
+ */
+export async function restock(productId: string, qty: number, unit: ProductUnit, costPerUnit?: Centavos, expiry?: string) {
   const base = qty * unit.factor
   await db.transaction('rw', db.products, db.stockMoves, async () => {
     const p = await db.products.get(productId)
@@ -32,6 +37,7 @@ export async function restock(productId: string, qty: number, unit: ProductUnit,
     await db.products.update(productId, {
       stock: p.stock + base,
       cost: unitCost ?? p.cost,
+      expiry: expiry ? (p.stock > 0 ? soonest(p.expiry, expiry) : expiry) : p.expiry,
       updatedAt: now(),
     })
     await db.stockMoves.add({ id: uid(), productId, type: 'restock', qty: base, unitCost, createdAt: now(), updatedAt: now() })
@@ -231,9 +237,9 @@ export async function exportSalesCsv() {
 
 export async function exportProductsCsv() {
   const products = await db.products.filter((p) => !p.archived).toArray()
-  const rows = [['Name', 'Category', 'Stock', 'Base unit', 'Cost/base', 'Prices']]
+  const rows = [['Name', 'Category', 'Stock', 'Base unit', 'Cost/base', 'Prices', 'Expiry']]
   for (const p of products) {
-    rows.push([p.name, p.category, String(p.stock), p.baseUnit, String(p.cost / 100), p.units.map((u) => `${u.name}=${u.price / 100}`).join('; ')])
+    rows.push([p.name, p.category, String(p.stock), p.baseUnit, String(p.cost / 100), p.units.map((u) => `${u.name}=${u.price / 100}`).join('; '), p.expiry ?? ''])
   }
   download(`tindahan-products-${stamp()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv')
 }
