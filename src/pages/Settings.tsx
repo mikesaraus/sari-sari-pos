@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { exportBackup, exportProductsCsv, exportSalesCsv, importBackup, lastBackupAt } from '../lib/actions'
 import { resizeKeepAspect } from '../lib/photo'
 import { useSettings } from '../lib/settings'
-import { Button, Field, Page, PinGate, inputClass, useToast } from '../components/ui'
+import { Button, Field, Page, PinGate, inputClass } from '../components/ui'
+import { useToast } from '../lib/toast'
 
 export default function Settings() {
   const { unlocked, unlock } = useSettings()

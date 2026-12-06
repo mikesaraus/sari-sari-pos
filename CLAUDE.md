@@ -11,6 +11,7 @@ React 19 + Vite + TypeScript, Tailwind v4, Dexie (IndexedDB), vite-plugin-pwa, r
 - `npm run dev`: dev server
 - `npm run build`: type-check and build (must pass before you finish)
 - `npm run preview`: serve the production build at :4173 (use this to test PWA/offline)
+- `npm run lint`: oxlint, keep it at 0 warnings (component files export only components; hooks and helpers go in `src/lib/`)
 - `npm run test:e2e`: build, then run the Playwright tests in `e2e/` on a phone-sized screen (add a test for each new flow)
 - `npm run icons`: regenerate the PNG app icons from `public/favicon.svg` (commit the results)
 
@@ -20,6 +21,6 @@ React 19 + Vite + TypeScript, Tailwind v4, Dexie (IndexedDB), vite-plugin-pwa, r
 - All DB writes go through `src/lib/actions.ts`, inside Dexie transactions.
 - Every table row has a UUID `id` and `updatedAt`, so cloud sync can be added later.
 - **All UI text goes in `src/i18n/en.ts`.** Never hard-code strings in components.
-- **Elder-friendly UI:** use the `Button` / `Page` / `Modal` / `AmountPad` components in `src/components/ui.tsx`. Keep tap targets at least 56px with an icon plus a text label on each. Show an Undo toast (`useToast`) instead of an "Are you sure?" dialog. No hidden menus and no swipe-only actions.
+- **Elder-friendly UI:** use the `Button` / `Page` / `Modal` / `AmountPad` components in `src/components/ui.tsx`. Keep tap targets at least 56px with an icon plus a text label on each. Show an Undo toast (`useToast` from `src/lib/toast.ts`) instead of an "Are you sure?" dialog. No hidden menus and no swipe-only actions.
 - Simple mode stays minimal. New power features go behind `advanced` from `useSettings()`.
 - Owner-only screens are wrapped in `PinGate`.

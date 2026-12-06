@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useTranslation } from 'react-i18next'
@@ -6,18 +6,10 @@ import { db, uid, type Product, type ProductUnit } from '../lib/db'
 import { archiveProduct, newProduct, restock, saveProduct, setStockCount } from '../lib/actions'
 import { peso, toCentavos, toPesoString } from '../lib/money'
 import { resizeImage } from '../lib/photo'
+import { stockLabel } from '../lib/stock'
 import { useSettings } from '../lib/settings'
-import { AmountPad, Button, Field, Modal, Page, PinGate, ProductImage, RemovedSection, inputClass, useToast } from '../components/ui'
-
-/** "26 piece (2 pack + 2)": shows stock in the largest unit too. */
-export function stockLabel(p: Product) {
-  const big = [...p.units].sort((a, b) => b.factor - a.factor)[0]
-  const base = `${p.stock} ${p.baseUnit}`
-  if (!big || big.factor <= 1 || p.stock < big.factor) return base
-  const whole = Math.floor(p.stock / big.factor)
-  const rest = p.stock % big.factor
-  return `${base} (${whole} ${big.name}${rest ? ` + ${rest}` : ''})`
-}
+import { AmountPad, Button, Field, Modal, Page, PinGate, ProductImage, RemovedSection, inputClass } from '../components/ui'
+import { useToast } from '../lib/toast'
 
 export function ProductList() {
   const { t } = useTranslation()
@@ -75,36 +67,36 @@ interface UnitForm { id: string; name: string; factor: string; price: string }
 export function ProductEdit() {
   const { id = 'new' } = useParams()
   const { unlocked, unlock } = useSettings()
-  return <PinGate unlocked={unlocked} onUnlock={unlock}><ProductForm id={id} /></PinGate>
+  return <PinGate unlocked={unlocked} onUnlock={unlock}><ProductLoader id={id} /></PinGate>
 }
 
-function ProductForm({ id }: { id: string }) {
+/** Waits for the product to load, then mounts the form with it as the starting values. */
+function ProductLoader({ id }: { id: string }) {
+  const { t } = useTranslation()
+  const isNew = id === 'new'
+  const existing = useLiveQuery(() => (isNew ? undefined : db.products.get(id)), [id])
+  const [fresh] = useState(newProduct)
+  if (!isNew && !existing) return <Page title={t('products.edit')}><p>…</p></Page>
+  return <ProductForm key={id} isNew={isNew} initial={existing ?? fresh} existing={existing} />
+}
+
+const toUnitForm = (u: ProductUnit): UnitForm => ({ id: u.id, name: u.name, factor: String(u.factor), price: toPesoString(u.price) })
+
+function ProductForm({ isNew, initial, existing }: { isNew: boolean; initial: Product; existing?: Product }) {
   const { t } = useTranslation()
   const { advanced } = useSettings()
   const navigate = useNavigate()
   const toast = useToast()
-  const isNew = id === 'new'
 
-  const existing = useLiveQuery(() => (isNew ? undefined : db.products.get(id)), [id])
   const categories = useLiveQuery(async () => [...new Set((await db.products.toArray()).map((p) => p.category).filter(Boolean))].sort(), []) ?? []
 
-  const [p, setP] = useState<Product | null>(isNew ? newProduct() : null)
-  const [units, setUnits] = useState<UnitForm[]>([])
-  const [cost, setCost] = useState('')
+  // `initial` only seeds the form; `existing` stays live so restocks show immediately.
+  const [p, setP] = useState<Product>(initial)
+  const [units, setUnits] = useState<UnitForm[]>(() => initial.units.map(toUnitForm))
+  const [cost, setCost] = useState(() => toPesoString(initial.cost))
   const [startStock, setStartStock] = useState('')
   const [restockOpen, setRestockOpen] = useState(false)
   const [countOpen, setCountOpen] = useState(false)
-
-  // Load the product into the form once.
-  useEffect(() => {
-    const src = isNew ? p : existing
-    if (!src || units.length) return
-    if (!isNew) setP(src)
-    setUnits(src.units.map((u) => ({ id: u.id, name: u.name, factor: String(u.factor), price: toPesoString(u.price) })))
-    setCost(toPesoString(src.cost))
-  }, [existing, isNew, p, units.length])
-
-  if (!p || !units.length) return <Page title={t('products.edit')}><p>…</p></Page>
 
   const set = (patch: Partial<Product>) => setP({ ...p, ...patch })
   const setUnit = (i: number, patch: Partial<UnitForm>) => setUnits(units.map((u, j) => (j === i ? { ...u, ...patch } : u)))

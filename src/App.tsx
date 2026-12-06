@@ -1,5 +1,5 @@
 import { HashRouter, Route, Routes } from 'react-router-dom'
-import { SettingsProvider } from './lib/settings'
+import { SettingsProvider } from './components/SettingsProvider'
 import { ToastProvider } from './components/ui'
 import Home from './pages/Home'
 import Sell from './pages/Sell'

@@ -5,10 +5,12 @@ import { db, type Customer, type PaymentMethod, type Product, type ProductUnit, 
 import { addCustomer, cartTotal, completeSale, voidSale } from '../lib/actions'
 import { peso, toCentavos } from '../lib/money'
 import { useSettings } from '../lib/settings'
-import { AmountDisplay, AmountPad, Button, Modal, Page, ProductImage, inputClass, useToast } from '../components/ui'
+import { AmountDisplay, AmountPad, Button, Modal, Page, ProductImage, inputClass } from '../components/ui'
+import { useToast } from '../lib/toast'
 
 type CartLine = SaleItem & { key: string }
 
+const NO_PRODUCTS: Product[] = [] // stable while loading, so the memos below don't rerun
 const CART_KEY = 'cart'
 const loadCart = (): CartLine[] => {
   try { return JSON.parse(sessionStorage.getItem(CART_KEY) || '[]') } catch { return [] }
@@ -31,7 +33,7 @@ export default function Sell() {
 
   useEffect(() => { sessionStorage.setItem(CART_KEY, JSON.stringify(cart)) }, [cart])
 
-  const products = useLiveQuery(() => db.products.filter((p) => !p.archived).toArray(), []) ?? []
+  const products = useLiveQuery(() => db.products.filter((p) => !p.archived).toArray(), []) ?? NO_PRODUCTS
   const categories = useMemo(() => [...new Set(products.map((p) => p.category).filter(Boolean))].sort(), [products])
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -153,23 +155,23 @@ export default function Sell() {
         </div>
       </Modal>
 
-      <OtherAmount open={showOther} onClose={() => setShowOther(false)} onAdd={(amount, note) => {
+      {showOther && <OtherAmount onClose={() => setShowOther(false)} onAdd={(amount, note) => {
         setCart((c) => [...c, { key: crypto.randomUUID(), productId: null, name: note || t('sell.otherAmount'), unitName: '-', factor: 1, qty: 1, price: amount, cost: 0 }])
         setShowOther(false)
-      }} />
+      }} />}
 
       {showPay && <PayModal total={total} onClose={() => setShowPay(false)} onFinish={finish} />}
     </Page>
   )
 }
 
-function OtherAmount({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (amount: number, note: string) => void }) {
+/** Mounted only while open, so it always starts empty. */
+function OtherAmount({ onClose, onAdd }: { onClose: () => void; onAdd: (amount: number, note: string) => void }) {
   const { t } = useTranslation()
   const [value, setValue] = useState('')
   const [note, setNote] = useState('')
-  useEffect(() => { if (open) { setValue(''); setNote('') } }, [open])
   return (
-    <Modal open={open} onClose={onClose} title={t('sell.otherAmount')}>
+    <Modal open onClose={onClose} title={t('sell.otherAmount')}>
       <input className={`${inputClass} mb-3`} placeholder={t('sell.otherNote')} value={note} onChange={(e) => setNote(e.target.value)} />
       <AmountDisplay value={value} />
       <AmountPad value={value} onChange={setValue} />

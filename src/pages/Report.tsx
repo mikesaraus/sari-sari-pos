@@ -6,7 +6,8 @@ import { addExpense, voidSale } from '../lib/actions'
 import { peso, startOfDay, toCentavos } from '../lib/money'
 import { useSettings } from '../lib/settings'
 import { profitSummary } from '../lib/profit'
-import { AmountDisplay, AmountPad, Button, Modal, Page, PinGate, inputClass, useToast } from '../components/ui'
+import { AmountDisplay, AmountPad, Button, Modal, Page, PinGate, inputClass } from '../components/ui'
+import { useToast } from '../lib/toast'
 
 const DAY = 86_400_000
 type Period = 'today' | 'yesterday' | 'week' | 'month'

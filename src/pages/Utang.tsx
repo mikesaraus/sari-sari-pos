@@ -6,7 +6,8 @@ import { db, type Customer } from '../lib/db'
 import { addCustomer, addManualUtang, archiveCustomer, deleteUtangEntry, recordPayment, updateCustomer } from '../lib/actions'
 import { peso, toCentavos } from '../lib/money'
 import { useSettings } from '../lib/settings'
-import { AmountDisplay, AmountPad, Button, Field, Modal, Page, PinPrompt, RemovedSection, inputClass, useToast } from '../components/ui'
+import { AmountDisplay, AmountPad, Button, Field, Modal, Page, PinPrompt, RemovedSection, inputClass } from '../components/ui'
+import { useToast } from '../lib/toast'
 
 export function UtangList() {
   const { t } = useTranslation()

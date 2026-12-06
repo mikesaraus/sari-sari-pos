@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { peso } from '../lib/money'
+import { ToastContext, type ToastUndo } from '../lib/toast'
 
 /* Design rules: big targets (≥56px), icon + text label, high contrast, no hidden menus. */
 
@@ -42,7 +43,7 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
   if (!open) return null
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
-      <div className="max-h-[95dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-4 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="max-h-[95dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-4 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center gap-2">
           <h2 className="flex-1 text-2xl font-extrabold">{title}</h2>
           <Button variant="secondary" onClick={onClose}>✕ {t('common.close')}</Button>
@@ -99,15 +100,13 @@ export function AmountDisplay({ value, label }: { value: string; label?: string 
 
 /* ---------- Toast with Undo (instead of scary "Are you sure?" dialogs) ---------- */
 
-interface ToastState { id: number; message: string; undo?: () => void | Promise<void> }
-const ToastContext = createContext<(message: string, undo?: ToastState['undo']) => void>(() => {})
-export const useToast = () => useContext(ToastContext)
+interface ToastState { id: number; message: string; undo?: ToastUndo }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const [toast, setToast] = useState<ToastState | null>(null)
   const timer = useRef<number>(0)
-  const show = useCallback((message: string, undo?: ToastState['undo']) => {
+  const show = useCallback((message: string, undo?: ToastUndo) => {
     window.clearTimeout(timer.current)
     setToast({ id: Date.now(), message, undo })
     timer.current = window.setTimeout(() => setToast(null), undo ? 8000 : 3000)

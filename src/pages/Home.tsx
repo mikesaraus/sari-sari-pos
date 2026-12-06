@@ -33,10 +33,9 @@ export default function Home() {
       utang: customers.reduce((s, c) => s + Math.max(0, c.balance), 0),
       lowStock: products.filter((p) => p.stock <= p.lowStock).length,
       hasProducts: products.length > 0,
+      needsBackup: products.length > 0 && Date.now() - lastBackupAt() > 7 * DAY,
     }
   })
-
-  const needsBackup = stats?.hasProducts && Date.now() - lastBackupAt() > 7 * DAY
 
   return (
     <div className="mx-auto min-h-dvh max-w-3xl p-3 pb-10">
@@ -76,7 +75,7 @@ export default function Home() {
           ⚠️ {t('home.lowStock', { count: stats.lowStock })} →
         </Link>
       )}
-      {needsBackup && (
+      {stats?.needsBackup && (
         <Link to="/settings" className="mb-3 block rounded-2xl bg-blue-100 p-4 text-lg font-bold text-blue-900">
           💾 {t('home.backupReminder')} →
         </Link>
