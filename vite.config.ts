@@ -30,7 +30,12 @@ export default defineConfig({
           { src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
         ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,ico}'] },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+        // The barcode reader for phones without a built-in one (~0.9 MB) is cached the first time it is used,
+        // not downloaded by every phone up front.
+        runtimeCaching: [{ urlPattern: /\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'barcode-reader', expiration: { maxEntries: 2 } } }],
+      },
     }),
   ],
 })

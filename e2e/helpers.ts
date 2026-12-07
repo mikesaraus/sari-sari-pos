@@ -34,7 +34,7 @@ export async function sellCash(page: Page, name: string, times = 1) {
   await page.goto('#/sell')
   const tile = page.getByRole('button', { name: new RegExp(name) }).first()
   for (let i = 0; i < times; i++) await tile.click()
-  await page.getByRole('button', { name: /^Pay/ }).click()
+  await page.getByRole('button', { name: /^Pay ₱/ }).click()
   await page.getByRole('button', { name: 'Exact' }).click()
   await page.getByRole('button', { name: /Done/ }).click()
   await expect(page.getByText(/Sale saved/)).toBeVisible()

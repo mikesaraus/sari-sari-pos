@@ -1,9 +1,10 @@
 import type { Centavos } from './db'
 
-const fmt = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 0, maximumFractionDigits: 2 })
+const whole = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 0, maximumFractionDigits: 0 })
+const cents = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-/** ₱1,234 or ₱12.50 */
-export const peso = (c: Centavos) => fmt.format(c / 100)
+/** ₱1,234 or ₱12.50 (never ₱12.5) */
+export const peso = (c: Centavos) => (c % 100 === 0 ? whole : cents).format(c / 100)
 
 /** "12.50" -> 1250. Returns 0 for empty or invalid input. */
 export const toCentavos = (s: string | number) => {

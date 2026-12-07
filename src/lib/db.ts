@@ -8,6 +8,7 @@ export interface ProductUnit {
   name: string // e.g. "piece", "pack", "case"
   factor: number // how many base units are in this unit (base unit = 1)
   price: Centavos
+  barcodes?: string[] // EAN/UPC codes printed on this unit (a pack has its own code), normalized by normalizeBarcode
 }
 
 export interface Product {
@@ -23,6 +24,7 @@ export interface Product {
   expiry?: string // 'YYYY-MM-DD', soonest expiry date of what is on the shelf (optional)
   favorite: boolean
   archived: boolean
+  notStocked?: boolean // added from the starter list and never stocked yet (not counted as running low)
   createdAt: number
   updatedAt: number
 }

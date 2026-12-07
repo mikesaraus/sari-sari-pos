@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useTranslation } from 'react-i18next'
 import { db, type Customer, type PaymentMethod, type Product, type ProductUnit, type SaleItem } from '../lib/db'
-import { addCustomer, cartTotal, completeSale, voidSale } from '../lib/actions'
+import { addCustomer, assignBarcode, cartTotal, completeSale, removeBarcode, voidSale } from '../lib/actions'
+import { findBarcode, looksLikeBarcode, normalizeBarcode } from '../lib/barcode'
+import { BarcodeScanner } from '../components/BarcodeScanner'
 import { peso, toCentavos } from '../lib/money'
 import { useSettings } from '../lib/settings'
 import { AmountDisplay, AmountPad, Button, Modal, Page, ProductImage, inputClass } from '../components/ui'
@@ -30,16 +33,19 @@ export default function Sell() {
   const [showCart, setShowCart] = useState(false)
   const [showOther, setShowOther] = useState(false)
   const [showPay, setShowPay] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [unknownCode, setUnknownCode] = useState('')
 
   useEffect(() => { sessionStorage.setItem(CART_KEY, JSON.stringify(cart)) }, [cart])
 
-  const products = useLiveQuery(() => db.products.filter((p) => !p.archived).toArray(), []) ?? NO_PRODUCTS
+  const loaded = useLiveQuery(() => db.products.filter((p) => !p.archived).toArray(), [])
+  const products = loaded ?? NO_PRODUCTS
   const categories = useMemo(() => [...new Set(products.map((p) => p.category).filter(Boolean))].sort(), [products])
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase()
     return products
       .filter((p) => (!q || p.name.toLowerCase().includes(q)) && (!category || p.category === category))
-      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name))
+      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || Number(!!a.notStocked) - Number(!!b.notStocked) || a.name.localeCompare(b.name)) // not stocked yet go last
   }, [products, search, category])
 
   // Base units of each product in the cart, to flag lines that go past the recorded stock (the sale is still allowed).
@@ -65,6 +71,44 @@ export default function Sell() {
 
   const tapProduct = (p: Product) => (p.units.length > 1 ? setUnitPick(p) : add(p, p.units[0]))
 
+  /** A scanned or typed barcode: add the matching unit, or ask which product it is. */
+  const onBarcode = (raw: string) => {
+    setScanning(false)
+    if (!loaded) return // products still loading: don't mistake a known code for a new one
+    const hit = findBarcode(products, raw)
+    if (hit) {
+      add(hit.product, hit.unit)
+      navigator.vibrate?.(40)
+    } else {
+      setUnknownCode(normalizeBarcode(raw))
+    }
+  }
+  const onBarcodeRef = useRef(onBarcode)
+  useEffect(() => { onBarcodeRef.current = onBarcode })
+
+  // USB/Bluetooth scanners type the digits very fast and press Enter. Listen when no box or popup has focus.
+  useEffect(() => {
+    let buffer = ''
+    let last = 0
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest?.('input, textarea, select') || document.querySelector('[role="dialog"]')) return
+      const t = performance.now()
+      if (t - last > 100) buffer = ''
+      last = t
+      if (e.key === 'Enter') {
+        if (looksLikeBarcode(buffer)) {
+          e.preventDefault() // don't also "click" the product tile that has focus
+          onBarcodeRef.current(buffer)
+        }
+        buffer = ''
+      } else if (/^\d$/.test(e.key)) {
+        buffer += e.key
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   const changeQty = (key: string, delta: number) =>
     setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: l.qty + delta } : l)).filter((l) => l.qty > 0))
 
@@ -80,7 +124,11 @@ export default function Sell() {
 
   return (
     <Page title={t('nav.sell')}>
-      <input className={`${inputClass} mb-3`} placeholder={`🔍 ${t('sell.search')}`} value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div className="mb-3 flex gap-2">
+        <input className={inputClass} placeholder={`🔍 ${t('sell.search')}`} value={search} onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && looksLikeBarcode(search)) { onBarcode(search.trim()); setSearch('') } }} />
+        {advanced && <Button variant="secondary" className="shrink-0" onClick={() => setScanning(true)}>📷 {t('scan.scan')}</Button>}
+      </div>
 
       {advanced && categories.length > 0 && (
         <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
@@ -104,7 +152,7 @@ export default function Sell() {
               <ProductImage photo={p.photo} name={p.name} />
               <span className="mt-1 line-clamp-2 text-base font-bold leading-tight">{p.name}</span>
               <span className="text-lg font-extrabold text-green-700">{peso(p.units[0].price)}{p.units.length > 1 && '+'}</span>
-              {p.stock <= 0 && <span className="absolute left-1 top-1 rounded-lg bg-red-600 px-2 text-sm font-bold text-white">{t('sell.out')}</span>}
+              {p.stock <= 0 && !p.notStocked && <span className="absolute left-1 top-1 rounded-lg bg-red-600 px-2 text-sm font-bold text-white">{t('sell.out')}</span>}
               {inCart > 0 && <span className="absolute right-1 top-1 flex h-9 min-w-9 items-center justify-center rounded-full bg-green-700 px-2 text-lg font-extrabold text-white">{inCart}</span>}
             </button>
           )
@@ -161,7 +209,59 @@ export default function Sell() {
       }} />}
 
       {showPay && <PayModal total={total} onClose={() => setShowPay(false)} onFinish={finish} />}
+
+      {scanning && <BarcodeScanner onCode={onBarcode} onClose={() => setScanning(false)} />}
+
+      {unknownCode && <AssignBarcode code={unknownCode} products={products} onClose={() => setUnknownCode('')} onPick={async (p, u) => {
+        await assignBarcode(p.id, u.id, unknownCode)
+        add(p, u)
+        setUnknownCode('')
+        toast(t('scan.saved', { name: u.id === p.units[0].id ? p.name : `${p.name} (${u.name})` }), () => removeBarcode(p.id, unknownCode))
+      }} />}
     </Page>
+  )
+}
+
+/** A barcode the store hasn't seen: pick the product (and unit) once, and it is remembered. */
+function AssignBarcode({ code, products, onPick, onClose }: { code: string; products: Product[]; onPick: (p: Product, u: ProductUnit) => void; onClose: () => void }) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const [q, setQ] = useState('')
+  const [picked, setPicked] = useState<Product | null>(null)
+  const query = q.trim().toLowerCase()
+  const list = products
+    .filter((p) => p.name.toLowerCase().includes(query))
+    .sort((a, b) => Number(!!a.notStocked) - Number(!!b.notStocked) || a.name.localeCompare(b.name))
+  return (
+    <Modal open onClose={onClose} title={t('scan.newTitle')}>
+      <p className="mb-2 text-center font-mono text-2xl tracking-wider">{code}</p>
+      {picked ? (
+        <>
+          <p className="mb-2 text-lg font-bold">{t('scan.whichUnit')}</p>
+          <div className="grid gap-2">
+            {picked.units.map((u) => (
+              <Button key={u.id} variant="secondary" className="flex justify-between text-2xl" onClick={() => onPick(picked, u)}>
+                <span>1 {u.name}</span><span className="text-green-700">{peso(u.price)}</span>
+              </Button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mb-2 text-lg">{t('scan.which')}</p>
+          <input className={`${inputClass} mb-2`} placeholder={`🔍 ${t('scan.search')}`} value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="mb-3 grid max-h-72 gap-2 overflow-y-auto">
+            {list.map((p) => (
+              <button key={p.id} onClick={() => (p.units.length > 1 ? setPicked(p) : onPick(p, p.units[0]))} className="flex min-h-14 items-center gap-3 rounded-2xl border-2 border-slate-300 bg-white p-2 text-left active:bg-slate-100">
+                <ProductImage photo={p.photo} name={p.name} className="!w-12 shrink-0" />
+                <span className="min-w-0 flex-1 text-lg font-bold">{p.name}</span>
+              </button>
+            ))}
+          </div>
+          <Button variant="warning" className="w-full" onClick={() => navigate(`/products/new?barcode=${code}`)}>+ {t('scan.newProduct')}</Button>
+        </>
+      )}
+    </Modal>
   )
 }
 

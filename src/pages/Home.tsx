@@ -7,6 +7,7 @@ import { lastBackupAt } from '../lib/actions'
 import { useSettings } from '../lib/settings'
 import { profitSummary } from '../lib/profit'
 import { expiresSoon } from '../lib/expiry'
+import { isLow } from '../lib/stock'
 
 const DAY = 86_400_000
 
@@ -32,7 +33,7 @@ export default function Home() {
       ...profitSummary(sales),
       count: sales.length,
       utang: customers.reduce((s, c) => s + Math.max(0, c.balance), 0),
-      lowStock: products.filter((p) => p.stock <= p.lowStock).length,
+      lowStock: products.filter(isLow).length,
       expiring: products.filter((p) => expiresSoon(p)).length,
       hasProducts: products.length > 0,
       needsBackup: products.length > 0 && Date.now() - lastBackupAt() > 7 * DAY,

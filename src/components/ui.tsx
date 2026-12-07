@@ -68,16 +68,17 @@ export const inputClass = 'w-full min-h-14 rounded-xl border-2 border-slate-300 
 
 /* ---------- Number keypad: avoids the tiny phone keyboard ---------- */
 
-export function AmountPad({ value, onChange, allowDecimal = true }: { value: string; onChange: (v: string) => void; allowDecimal?: boolean }) {
+/** `code` keeps every digit as typed (PINs like 0123); otherwise a leading 0 is replaced, as for amounts. */
+export function AmountPad({ value, onChange, allowDecimal = true, code = false }: { value: string; onChange: (v: string) => void; allowDecimal?: boolean; code?: boolean }) {
   const press = (k: string) => {
     if (k === '⌫') return onChange(value.slice(0, -1))
     if (k === 'C') return onChange('')
-    if (k === '.' && (!allowDecimal || value.includes('.'))) return
+    if (k === '.' && (code || !allowDecimal || value.includes('.'))) return
     if (value.includes('.') && value.split('.')[1].length >= 2) return
     if (value.length >= 9) return
-    onChange(value === '0' && k !== '.' ? k : value + k)
+    onChange(value === '0' && k !== '.' && !code ? k : value + k)
   }
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', allowDecimal ? '.' : 'C', '0', '⌫']
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', allowDecimal && !code ? '.' : 'C', '0', '⌫']
   return (
     <div className="grid grid-cols-3 gap-2">
       {keys.map((k) => (
@@ -152,9 +153,10 @@ export function PinPrompt({ onUnlock }: { onUnlock: (pin: string) => boolean }) 
   return (
     <div className="mx-auto max-w-sm">
       <p className="mb-3 text-lg">{t('pin.prompt')}</p>
-      <div className="mb-3 rounded-2xl bg-slate-100 p-3 text-center text-5xl tracking-[0.5em]">{'•'.repeat(pin.length) || ' '}</div>
+      {/* Fixed height so the pad doesn't jump when the first dot appears. */}
+      <div className="mb-3 flex h-20 items-center justify-center rounded-2xl bg-slate-100 text-5xl leading-none tracking-[0.5em]" aria-live="polite">{'•'.repeat(pin.length)}</div>
       {error && <p className="mb-3 text-lg font-bold text-red-600">{t('pin.wrong')}</p>}
-      <AmountPad allowDecimal={false} value={pin} onChange={(v) => { setError(false); setPin(v.slice(0, 6)) }} />
+      <AmountPad allowDecimal={false} code value={pin} onChange={(v) => { setError(false); setPin(v.slice(0, 6)) }} />
       <Button className="mt-3 w-full text-xl" disabled={pin.length < 4} onClick={() => submit(pin)}>{t('common.ok')}</Button>
     </div>
   )

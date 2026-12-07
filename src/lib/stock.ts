@@ -9,3 +9,6 @@ export function stockLabel(p: Product) {
   const rest = p.stock % big.factor
   return `${base} (${whole} ${big.name}${rest ? ` + ${rest}` : ''})`
 }
+
+/** At or below the warning level. Starter items never stocked yet are not "running low". */
+export const isLow = (p: Product) => !p.notStocked && p.stock <= p.lowStock

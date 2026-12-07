@@ -1,6 +1,7 @@
 import { db, uid, now, ALL_TABLES, type Centavos, type Customer, type Expense, type PaymentMethod, type Product, type ProductUnit, type Sale, type SaleItem } from './db'
 import { itemsProfit } from './profit'
 import { soonest } from './expiry'
+import { normalizeBarcode } from './barcode'
 
 /* ---------------- Products ---------------- */
 
@@ -13,14 +14,84 @@ export function newProduct(): Product {
   }
 }
 
+/** Each barcode belongs to one product unit: take these codes off every other product. */
+async function releaseBarcodes(codes: string[], keepProductId: string) {
+  if (!codes.length) return
+  const others = await db.products.filter((p) => p.id !== keepProductId && p.units.some((u) => u.barcodes?.some((b) => codes.includes(b)))).toArray()
+  for (const o of others) {
+    const units = o.units.map((u) => ({ ...u, barcodes: u.barcodes?.filter((b) => !codes.includes(b)) }))
+    await db.products.update(o.id, { units, updatedAt: now() })
+  }
+}
+
 export async function saveProduct(p: Product) {
-  // Keep the base unit first and in sync with baseUnit.
-  const units: ProductUnit[] = p.units.map((u, i) => (i === 0 ? { ...u, name: p.baseUnit, factor: 1 } : u))
-  await db.products.put({ ...p, units, updatedAt: now() })
+  // Keep the base unit first and in sync with baseUnit. Barcodes are normalized, and each one is kept on one unit only.
+  const seen = new Set<string>()
+  const units: ProductUnit[] = p.units.map((u, i) => {
+    const barcodes = (u.barcodes ?? []).map(normalizeBarcode).filter((b) => b && !seen.has(b) && seen.add(b))
+    return { ...(i === 0 ? { ...u, name: p.baseUnit, factor: 1 } : u), barcodes: barcodes.length ? barcodes : undefined }
+  })
+  await db.transaction('rw', db.products, async () => {
+    await releaseBarcodes([...seen], p.id)
+    await db.products.put({ ...p, units, updatedAt: now() })
+  })
+}
+
+/** Remember a scanned barcode for a product unit (taking it off any other product). */
+export async function assignBarcode(productId: string, unitId: string, raw: string) {
+  const code = normalizeBarcode(raw)
+  await db.transaction('rw', db.products, async () => {
+    const p = await db.products.get(productId)
+    if (!p || !code) return
+    await releaseBarcodes([code], productId)
+    const units = p.units.map((u) => ({
+      ...u,
+      barcodes: u.id === unitId ? [...new Set([...(u.barcodes ?? []), code])] : u.barcodes?.filter((b) => b !== code),
+    }))
+    await db.products.update(productId, { units, updatedAt: now() })
+  })
+}
+
+/** Undo assignBarcode. */
+export async function removeBarcode(productId: string, raw: string) {
+  const code = normalizeBarcode(raw)
+  await db.transaction('rw', db.products, async () => {
+    const p = await db.products.get(productId)
+    if (!p) return
+    await db.products.update(productId, { units: p.units.map((u) => ({ ...u, barcodes: u.barcodes?.filter((b) => b !== code) })), updatedAt: now() })
+  })
 }
 
 export async function archiveProduct(id: string, archived = true) {
   await db.products.update(id, { archived, updatedAt: now() })
+}
+
+/**
+ * Add the starter catalog with stock 0, skipping names the store already has (removed ones too).
+ * Returns the new ids, for Undo.
+ */
+export async function addStarterProducts(): Promise<string[]> {
+  // Loaded only when needed, so the catalog and its pictures stay out of the main bundle.
+  const [{ CATALOG }, { ICONS }] = await Promise.all([import('./catalog'), import('./catalogIcons')])
+  return db.transaction('rw', db.products, async () => {
+    const have = new Set((await db.products.toArray()).map((p) => p.name.trim().toLowerCase()))
+    const t = now()
+    const rows: Product[] = CATALOG.filter((c) => !have.has(c.name.toLowerCase())).map((c) => ({
+      id: uid(), name: c.name, category: c.category, photo: ICONS[c.icon], baseUnit: c.unit,
+      units: [{ id: uid(), name: c.unit, factor: 1, price: c.price }, ...(c.pack ? [{ id: uid(), ...c.pack }] : [])],
+      stock: 0, cost: 0, lowStock: 5, favorite: false, archived: false, notStocked: true, createdAt: t, updatedAt: t,
+    }))
+    await db.products.bulkAdd(rows)
+    return rows.map((r) => r.id)
+  })
+}
+
+/** Undo addStarterProducts: delete the ones that were never stocked or sold since. */
+export async function removeStarterProducts(ids: string[]) {
+  await db.transaction('rw', db.products, async () => {
+    const rows = await db.products.bulkGet(ids)
+    await db.products.bulkDelete(rows.filter((p) => p?.notStocked).map((p) => p!.id))
+  })
 }
 
 /**
@@ -38,6 +109,7 @@ export async function restock(productId: string, qty: number, unit: ProductUnit,
       stock: p.stock + base,
       cost: unitCost ?? p.cost,
       expiry: expiry ? (p.stock > 0 ? soonest(p.expiry, expiry) : expiry) : p.expiry,
+      notStocked: undefined,
       updatedAt: now(),
     })
     await db.stockMoves.add({ id: uid(), productId, type: 'restock', qty: base, unitCost, createdAt: now(), updatedAt: now() })
@@ -50,9 +122,9 @@ export async function setStockCount(productId: string, counted: number, note = '
     const p = await db.products.get(productId)
     if (!p) return
     const diff = counted - p.stock
-    if (diff === 0) return
-    await db.products.update(productId, { stock: counted, updatedAt: now() })
-    await db.stockMoves.add({ id: uid(), productId, type: 'adjust', qty: diff, note, createdAt: now(), updatedAt: now() })
+    if (diff === 0 && !p.notStocked) return
+    await db.products.update(productId, { stock: counted, notStocked: undefined, updatedAt: now() })
+    if (diff) await db.stockMoves.add({ id: uid(), productId, type: 'adjust', qty: diff, note, createdAt: now(), updatedAt: now() })
   })
 }
 
@@ -82,7 +154,7 @@ export async function completeSale(input: CompleteSaleInput): Promise<Sale> {
       const p = await db.products.get(item.productId)
       if (!p) continue
       const base = item.qty * item.factor
-      await db.products.update(p.id, { stock: p.stock - base, updatedAt: t })
+      await db.products.update(p.id, { stock: p.stock - base, notStocked: undefined, updatedAt: t })
       await db.stockMoves.add({ id: uid(), productId: p.id, type: 'sale', qty: -base, refId: sale.id, createdAt: t, updatedAt: t })
     }
     if (input.payment === 'utang' && input.customerId) {
@@ -240,6 +312,9 @@ export async function importBackup(file: File) {
   })
 }
 
+// Byte-order mark: tells Excel the file is UTF-8, so accented letters and the peso sign show correctly.
+const BOM = '\uFEFF'
+
 const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
 
 export async function exportSalesCsv() {
@@ -250,14 +325,36 @@ export async function exportSalesCsv() {
       rows.push([new Date(s.createdAt).toLocaleString(), i.name, i.unitName, String(i.qty), String(i.price / 100), String((i.price * i.qty) / 100), s.payment, s.voided ? 'yes' : ''])
     }
   }
-  download(`tindahan-sales-${stamp()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv')
+  download(`tindahan-sales-${stamp()}.csv`, BOM + rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv')
+}
+
+/** Plain numbers (no peso sign), so spreadsheets can add them up. */
+const pesoCell = (c: number) => String(c / 100)
+
+/** ="4800016052132" keeps every digit as text in Excel and Sheets (a bare number shows as 4.8E+12). */
+const barcodeCell = (u: ProductUnit) => (u.barcodes?.length ? `="${u.barcodes.join(' ')}"` : '')
+
+/** One row per product, every number in its own column. Bigger units get "Unit 2 / Unit 2 size / Unit 2 price" columns. */
+export function productsCsv(products: Product[]) {
+  const sorted = [...products].sort((x, y) => x.name.localeCompare(y.name))
+  const extra = Math.max(0, ...sorted.map((p) => p.units.length - 1))
+  const header = ['Name', 'Category', 'Stock', 'Unit', 'Price', 'Cost', 'Barcode']
+  for (let i = 2; i <= extra + 1; i++) header.push(`Unit ${i}`, `Unit ${i} size`, `Unit ${i} price`, `Unit ${i} barcode`)
+  header.push('Expiry')
+  const rows = [header]
+  for (const p of sorted) {
+    const row = [p.name, p.category, String(p.stock), p.baseUnit, pesoCell(p.units[0].price), p.cost ? pesoCell(p.cost) : '', barcodeCell(p.units[0])]
+    for (let i = 1; i <= extra; i++) {
+      const u = p.units[i]
+      row.push(u?.name ?? '', u ? String(u.factor) : '', u ? pesoCell(u.price) : '', u ? barcodeCell(u) : '')
+    }
+    row.push(p.expiry ?? '')
+    rows.push(row)
+  }
+  return rows.map((r) => r.map(csvCell).join(',')).join('\n')
 }
 
 export async function exportProductsCsv() {
   const products = await db.products.filter((p) => !p.archived).toArray()
-  const rows = [['Name', 'Category', 'Stock', 'Base unit', 'Cost/base', 'Prices', 'Expiry']]
-  for (const p of products) {
-    rows.push([p.name, p.category, String(p.stock), p.baseUnit, String(p.cost / 100), p.units.map((u) => `${u.name}=${u.price / 100}`).join('; '), p.expiry ?? ''])
-  }
-  download(`tindahan-products-${stamp()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\n'), 'text/csv')
+  download(`tindahan-products-${stamp()}.csv`, BOM + productsCsv(products), 'text/csv')
 }

@@ -34,11 +34,11 @@ export function UtangList() {
         <input className={inputClass} placeholder={`🔍 ${t('utang.search')}`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <Button onClick={() => { setName(search); setPhone(''); setAdding(true) }} className="shrink-0">+ {t('utang.add')}</Button>
       </div>
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {list.map((c) => (
           <li key={c.id}>
             <Link to={`/utang/${c.id}`} className="flex min-h-16 items-center rounded-2xl bg-white p-4 shadow active:bg-slate-100">
-              <span className="flex-1 text-xl font-bold">{c.name}</span>
+              <span className="min-w-0 flex-1 break-words text-xl font-bold">{c.name}</span>
               <span className={`text-2xl font-extrabold tabular-nums ${c.balance > 0 ? 'text-red-700' : 'text-green-700'}`}>{c.balance > 0 ? peso(c.balance) : t('utang.paidUp')}</span>
             </Link>
           </li>

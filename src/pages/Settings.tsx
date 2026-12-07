@@ -5,6 +5,7 @@ import { resizeKeepAspect } from '../lib/photo'
 import { useSettings } from '../lib/settings'
 import { Button, Field, Page, PinGate, inputClass } from '../components/ui'
 import { useToast } from '../lib/toast'
+import { StarterProducts } from '../components/StarterProducts'
 
 export default function Settings() {
   const { unlocked, unlock } = useSettings()
@@ -66,6 +67,10 @@ function SettingsBody() {
             <Button variant="secondary" onClick={exportProductsCsv}>📄 {t('settings.productsCsv')}</Button>
           </div>
         </div>
+      </Section>
+
+      <Section title={t('products.starterTitle')}>
+        <StarterProducts />
       </Section>
 
       <Section title={t('settings.gcash')}>

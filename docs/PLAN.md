@@ -11,9 +11,12 @@ A simple, fast POS with full inventory for small PH sari-sari stores. Many owner
 
 ## Status (updated 2026-12-07)
 - ✅ **MVP done** (commit `0e182dc`): Home, Sell (photo grid, tingi units, Other amount, sukli bill buttons, cash/GCash/utang, Undo), Utang ledger (payments, manual utang, SMS/share reminder), Products (photo, units, restock, stock count, low stock), Report (periods, best sellers; Advanced: cash drawer, expenses, owner take, void), Settings (Simple/Advanced, PIN, GCash QR, JSON backup/restore, CSV export), GitHub Pages workflow.
-- ✅ Verified: `npm run test:e2e` (Playwright, phone screen, in `e2e/`) passes 23/23 with 0 console errors. `npm run lint` has 0 warnings.
+- ✅ Verified: `npm run test:e2e` (Playwright, phone screen, in `e2e/`) passes 33/33 with 0 console errors. `npm run lint` has 0 warnings.
 - ✅ **Gap fixes (on `main`, deployed):** #1 profit is honest when cost is missing; #2 negative stock is allowed and flagged; #3 edit/remove customers, restore removed products and customers; #4 PNG app icons (installable in Chrome). #5 e2e tests are in the repo, plus a fix for the Undo toast blocking the Pay bar; #6 lint at 0 warnings; #7 expiry dates and alerts; #8 opening cash.
-- ⏳ **Next (v1):** Capacitor Android app, barcode scanning, Filipino translation (`src/i18n/fil.ts`), starter product catalog, Bluetooth receipt printer.
+- ✅ **Starter catalog (v1, 2026-12-07):** "Add common products" adds 149 common sari-sari products at stock 0, each with a price and a picture. Details are under v1 features below.
+- ✅ **Barcode scanning (v1, 2026-12-07):** USB scanners, camera scanning, and remembering unknown codes. Details are under v1 features below.
+- ✅ **Fixes (2026-12-07):** PINs that start with 0 now work; the PIN pad used to drop the leading 0. The PIN pad no longer jumps when the first digit is typed. The Products CSV now has one number per column and opens correctly in Excel.
+- ⏳ **Next (v1):** Capacitor Android app, Filipino translation (`src/i18n/fil.ts`), Bluetooth receipt printer. Barcodes for the starter catalog are still to do (see below).
 - Not done yet: tested on a real low-end Android; usability test with an actual store owner; real-device check of the install prompt and home-screen icon (Android + iPhone).
 
 ## Known gaps / TODO (as of 2026-12-07)
@@ -30,10 +33,31 @@ A simple, fast POS with full inventory for small PH sari-sari stores. Many owner
 8. ✅ ~~Opening cash.~~ Done 2026-12-07 (opening cash only; an end-of-day count can come later). A new `cashDays` table holds one row per local date with the opening cash. It was added as Dexie version 2 and is included in backups; backups made before it still restore, and there's a test for that. In Advanced mode, the Report cash drawer for Today and Yesterday has an "Opening cash" button. Setting it adds an Opening cash row with Change and Undo, and the total becomes "Cash that should be in the drawer": opening + cash sales + utang collected − expenses − owner took. Multi-day periods don't show opening cash. Also fixed: the Undo toast was layered above modals, so a keypad or Pay button under it could trigger Undo by mistake. Modals now cover it.
 9. Push to GitHub and deploy with the Pages workflow. Test on a real low-end Android, and run a usability test with the store owner. Since 2026-12-07 the workflow runs lint and the e2e tests first (also on pull requests), and deploys only if they pass. Failed runs upload Playwright traces. **Pushed and deployed 2026-12-07:** repo https://github.com/mikesaraus/sari-sari-pos (public), live app https://mikesaraus.github.io/sari-sari-pos/. The first CI run passed (23/23 e2e tests), then deployed. Still to do: test on a real phone and run the usability test with the owner.
 
-**v1 features:** Capacitor Android app, barcode scanning (camera + USB), Filipino translation, starter product catalog, Bluetooth 58mm receipt printing.
+**v1 features:** Capacitor Android app, ✅ barcode scanning (camera + USB), Filipino translation, ✅ starter product catalog, Bluetooth 58mm receipt printing.
+- ✅ **Barcode scanning** (2026-12-07):
+  - **Barcodes belong to a unit:** they are stored on `ProductUnit.barcodes`, so a pack's own barcode adds a pack. One code belongs to one unit: saving a code on one product takes it off any other (`saveProduct`, `assignBarcode`). Codes are digits only, and a 12-digit UPC-A is stored as the same 13-digit EAN-13 (`src/lib/barcode.ts`). This needed no schema change.
+  - **On Sell:**
+    - USB and Bluetooth scanners work for everyone, Simple mode included. They type fast and press Enter, which the app picks up when nothing else has focus, and scanning into the search box works too.
+    - Advanced mode adds a "📷 Scan" button.
+    - A known code adds its unit to the cart. An unknown code opens "New barcode: which product is this?": you pick the product (and the unit, if it has bigger units) once, and the code is remembered (with Undo). "Not in my list" opens a new product form with the barcode already filled in.
+    - Scans are ignored for a moment while products are still loading, so a known code isn't mistaken for a new one.
+  - **Product form:** each unit has a Barcode field with chips, typing, and 📷 Scan. It appears in Advanced mode, or in Simple mode when the product already has a barcode.
+  - **Camera** (`src/lib/scanner.ts`, `components/BarcodeScanner.tsx`): uses the built-in `BarcodeDetector` (Chrome on Android). Otherwise it loads the `barcode-detector` ponyfill with the ZXing WebAssembly file shipped in the app, not from a CDN (versions pinned: barcode-detector 3.2.5, zxing-wasm 3.1.8). The 0.9 MB `.wasm` file is cached the first time it's used (Workbox runtime cache), so it isn't downloaded by every phone up front. The popup always has a "type the number under the barcode" box for when the camera can't read the code.
+  - **CSV:** the Products CSV has Barcode and "Unit N barcode" columns, written as `="…"` so Excel keeps all 13 digits.
+  - **Not done:**
+    - **Starter catalog barcodes:** Open Food Facts now needs an account for any search beyond page 1, so it can't be queried in bulk without logging in. The options are its full data dump (several GB) or a contributor account. Until then, stores collect codes as they sell, through "New barcode".
+    - **Real-device test:** camera scanning still needs testing on a real Android phone and iPhone. The e2e tests cover USB scanning, the typed number, packs and moving a code, but not the live camera.
+- ✅ **Starter catalog** (2026-12-07):
+  - **Where:** an "Add common products" button appears on the empty Products page and in Settings. One tap adds 149 products at stock 0, and Undo removes them. It skips any name the store already has, including removed products.
+  - **Prices:** 63 items use the official DTI SRP from the BNPC bulletin effective 11 May 2026 (DTI has frozen these prices until 31 Dec 2026). The other 86 aren't on the DTI list, so they use typical selling prices from the PinoyNegosyo.net "2026 Sari-Sari Store Price List". Each item records which source it came from (`source` in `src/lib/catalog.ts`). Cost is left empty, so profit stays honest.
+  - **Pictures:** owner decision: simple drawn icons per kind of item (`src/lib/catalogIcons.ts`). They are stored as small SVG data URLs in `photo`, and the owner can replace them with a real photo. No brand photos: real packaging is copyrighted brand artwork, and the one free source (Open Food Facts, CC-BY-SA) has patchy PH coverage.
+  - **"Not stocked yet":** starter items carry a `notStocked` flag, which the first restock, stock count or sale clears. Until then they don't count as "running low" (`isLow` in `src/lib/stock.ts`), show "Not stocked yet" with no red "Out" badge, and sort after real stock in Products and Sell.
+  - **Bundle:** the catalog loads only when the button is tapped (about 5 KB gzipped, precached for offline).
+  - **Fixed along the way:** `peso()` now shows centavos as 2 digits (₱21.50, not ₱21.5). Long product names were widening the Products list past the screen, which made phones zoom out and let list rows cover the Undo button. The Products and Utang lists now truncate or wrap long names, and an e2e test checks this.
+  - **To update prices:** when DTI issues a new bulletin, edit `src/lib/catalog.ts` and the date in `products.starterHint` in `en.ts`.
 **v2:** Supabase + PowerSync sync, login, multiple devices, remote owner view, Tauri desktop.
 
-**Known limitations (OK for now):** the PIN is stored in plain localStorage and only keeps helpers out (it is not real security). Photos are stored as data URLs, so backups grow with the photo count. The JS bundle is 147 KB gzipped (code-split later if needed).
+**Known limitations (OK for now):** the PIN is stored in plain localStorage and only keeps helpers out (it is not real security). Photos are stored as data URLs, so backups grow with the photo count. The main JS bundle is 151 KB gzipped (code-split later if needed). Starter catalog prices are a snapshot, and existing products are never updated by it.
 
 ## MVP build steps (done)
 1. Scaffold a Vite React TS project with Tailwind, vite-plugin-pwa, Dexie, react-i18next, and React Router. Deploy to Cloudflare Pages or GitHub Pages.
@@ -78,7 +102,7 @@ A simple, fast POS with full inventory for small PH sari-sari stores. Many owner
 11. **One home-screen summary:** "Benta ngayon / Tubo ngayon / Utang na di pa bayad".
 12. **Helper mode:** a PIN, and a family helper (bantay) can sell but can't edit prices or delete anything.
 13. **Backup safety.** A lost or broken phone means lost records, so add automatic backup reminders.
-14. **Starter catalog** of common PH products (names, sizes, typical prices, barcodes) so setup takes minutes. Use product names only, not brand logos or artwork.
+14. **Starter catalog** of common PH products (names, sizes, typical prices, barcodes) so setup takes minutes. Use product names only, not brand logos or artwork. ✅ Done 2026-12-07 (no barcodes yet; add them with barcode scanning).
 15. **Language.** Make it English-first but i18n-ready, and **add Filipino/Taglish early.** Older owners will respond much better to it. Bisaya can come later.
 16. **Legal:** Label printouts "Not an official receipt". BIR-accredited POS/CAS is a separate, heavy process, so avoid it for now. Customer names in the utang ledger fall under the Data Privacy Act, so keep them local and private.
 
