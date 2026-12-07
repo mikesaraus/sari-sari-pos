@@ -19,12 +19,15 @@ export function applyTextSize(size: TextSize) {
   document.documentElement.style.fontSize = `${TEXT_SIZE_PX[size] ?? TEXT_SIZE_PX.large}px`
 }
 
-export const DEFAULTS: Settings = { storeName: 'My Store', mode: 'simple', pin: '', gcashQr: '', gcashName: '', textSize: 'large' }
+export const DEFAULTS: Settings = { storeName: 'My Store', mode: 'simple', pin: '', gcashQr: '', gcashName: '', textSize: 'small' }
 export const SETTINGS_KEY = 'settings'
 
 export function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }
+    const saved = localStorage.getItem(SETTINGS_KEY)
+    // New installs start at Smaller. Phones that already used the app before Screen size existed keep the big size they know.
+    const legacy = saved ? { textSize: 'large' as const } : {}
+    return { ...DEFAULTS, ...legacy, ...JSON.parse(saved || '{}') }
   } catch {
     return DEFAULTS
   }
