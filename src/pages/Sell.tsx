@@ -240,13 +240,14 @@ export default function Sell() {
 
         {/* Tablets and computers: the cart is always open beside the products */}
         {wide && <aside aria-label={cartTitle} className="sticky top-20 flex max-h-[calc(100dvh-6rem)] w-[22rem] shrink-0 flex-col rounded-2xl bg-white p-3 shadow">
-          <h2 className="truncate text-2xl font-extrabold">🧺 {cartTitle}</h2>
+          {/* shrink-0: truncate hides overflow, which would let a long item list squeeze the heading */}
+          <h2 className="shrink-0 truncate text-2xl font-extrabold">🧺 {cartTitle}</h2>
           {cart.length === 0 ? <p className="py-6 text-center text-lg text-slate-600">{t('sell.cartEmpty')}</p> : (
             <>
               <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">{cartLines}</div>
-              <div className="mb-3 flex justify-between border-t pt-2 text-2xl font-extrabold"><span>{t('sell.total')}</span><span className="tabular-nums">{peso(total)}</span></div>
-              <Button className="mb-2 w-full text-2xl" onClick={() => setShowPay(true)}>{t('sell.pay')} {peso(total)}</Button>
-              <Button variant="secondary" className="w-full" onClick={clearCart}>{clearLabel}</Button>
+              <div className="mb-3 flex shrink-0 justify-between border-t pt-2 text-2xl font-extrabold"><span>{t('sell.total')}</span><span className="tabular-nums">{peso(total)}</span></div>
+              <Button className="mb-2 w-full shrink-0 text-2xl" onClick={() => setShowPay(true)}>{t('sell.pay')} {peso(total)}</Button>
+              <Button variant="secondary" className="w-full shrink-0" onClick={clearCart}>{clearLabel}</Button>
             </>
           )}
         </aside>}

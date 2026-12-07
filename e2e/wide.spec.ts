@@ -1,4 +1,4 @@
-import { test, expect, addProduct } from './helpers'
+import { test, expect, addProduct, setSettings } from './helpers'
 
 // Tablets (landscape) and computers: 1024px and wider.
 test.use({ viewport: { width: 1280, height: 800 } })
@@ -34,4 +34,18 @@ test('no page scrolls sideways on a wide screen', async ({ page }) => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow, `#/${route}`).toBeLessThanOrEqual(0)
   }
+})
+
+test('a long cart never squeezes the cart heading', async ({ page }) => {
+  await setSettings(page, { mode: 'expert' })
+  await page.goto('#/products')
+  await page.getByRole('button', { name: /Add common products/ }).first().click()
+  await expect(page.getByText(/Added \d+ products/)).toBeVisible()
+  await page.goto('#/sell')
+  const tiles = page.locator('main .grid > button')
+  for (let i = 1; i <= 8; i++) await tiles.nth(i).click() // enough lines to fill the panel
+  await expect(page.getByRole('complementary').getByRole('heading')).toContainText('Order 1')
+  const heading = page.getByRole('complementary').getByRole('heading')
+  const { client, scroll } = await heading.evaluate((h) => ({ client: h.clientHeight, scroll: h.scrollHeight }))
+  expect(client).toBeGreaterThanOrEqual(scroll) // the whole label shows, not cut in half
 })
