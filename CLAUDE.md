@@ -1,6 +1,6 @@
 # Tindahan POS: notes for Claude sessions
 
-Offline-first POS and inventory PWA for PH sari-sari stores. Many owners are older and not comfortable with technology.
+Offline-first POS and inventory PWA for small PH stores (sari-sari stores) and, in Expert mode, eateries and food stalls. Repo: `mikesaraus/tinda`, live at https://mikesaraus.github.io/tinda/. Many owners are older and not comfortable with technology.
 
 **Read `docs/PLAN.md` first.** It has the decisions, the current status, and the roadmap. Update its Status section when you finish a piece of work.
 

@@ -1,6 +1,6 @@
 # Tindahan POS
 
-A simple, offline-first point-of-sale and inventory app for small stores such as sari-sari stores. It's designed to be easy for anyone, including older owners who aren't comfortable with technology.
+A simple, offline-first point-of-sale and inventory app for small stores such as sari-sari stores, and (in Expert mode) eateries and food stalls with open dine-in orders. It's designed to be easy for anyone, including older owners who aren't comfortable with technology.
 
 - **Works without internet.** All data lives on the device (IndexedDB via Dexie).
 - **Installable** as an app on Android, iPhone, and desktop (PWA).
