@@ -78,3 +78,22 @@ test('in Simple mode the cart survives closing the app, with no order buttons', 
   await expect(page.getByRole('button', { name: 'Pay ₱25' })).toBeVisible()
   await expect(page.getByRole('button', { name: /New order|Rename/ })).toHaveCount(0)
 })
+
+test('the order buttons stay in view under the header while scrolling the products', async ({ page }) => {
+  await setSettings(page, { mode: 'expert' })
+  await page.goto('#/products')
+  await page.getByRole('button', { name: /Add common products/ }).first().click()
+  await expect(page.getByText(/Added \d+ products/)).toBeVisible()
+  await page.goto('#/sell')
+  await tile(page, '555 Sardines').click()
+  await page.getByRole('button', { name: /New order/ }).click()
+  await tile(page, '555 Meat Loaf').click()
+
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)) // bottom of a long list
+  const header = await page.getByRole('banner').boundingBox()
+  const row = await page.getByTestId('order-row').boundingBox()
+  expect(Math.round(row!.y)).toBe(Math.round(header!.y + header!.height)) // right under the header
+  await chip(page, 'Order 1').click() // switch without scrolling back up
+  await expect(chip(page, 'Order 1')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Pay ₱20.50' })).toBeVisible()
+})

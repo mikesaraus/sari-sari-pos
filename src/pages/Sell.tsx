@@ -182,8 +182,9 @@ export default function Sell() {
       <div className="lg:flex lg:items-start lg:gap-4">
         <div className="min-w-0 flex-1">
           {showOrders && orders && (
-            // Wraps instead of scrolling sideways, so every open order is always in view.
-            <div className="mb-3 flex flex-wrap gap-2">
+            // Wraps instead of scrolling sideways, so every open order is always in view. Sticks under the
+            // page header (4.5rem tall at every screen size), so a different order is one tap away from anywhere in the list.
+            <div data-testid="order-row" className="sticky top-[4.5rem] z-10 -mx-3 -mt-3 mb-3 flex flex-wrap gap-2 bg-slate-50/95 px-3 py-3 shadow-[0_4px_6px_-4px_rgba(0,0,0,0.15)] backdrop-blur">
               {orders.map((o) => (
                 <button key={o.id} onClick={() => setActiveId(o.id)} aria-pressed={o.id === active?.id}
                   className={`min-h-14 max-w-[12rem] shrink-0 rounded-2xl border-2 px-3 text-left leading-tight ${o.id === active?.id ? 'border-green-700 bg-green-700 text-white' : 'border-slate-300 bg-white'}`}>
