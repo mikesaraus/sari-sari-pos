@@ -39,6 +39,18 @@ export interface SaleItem {
   cost: Centavos // per unit sold (cost per base × factor), for profit
 }
 
+/** A line in a cart: a sale item plus a key that is stable while the cart is edited. */
+export type CartLine = SaleItem & { key: string }
+
+/** A cart that has not been paid yet. Simple and Advanced use one; Expert keeps several open (e.g. dine-in tables). */
+export interface OpenOrder {
+  id: string
+  label: string // "Order 1", or a name the owner typed ("Table 2", "Juan")
+  items: CartLine[]
+  createdAt: number
+  updatedAt: number
+}
+
 export type PaymentMethod = 'cash' | 'gcash' | 'utang'
 
 export interface Sale {
@@ -115,6 +127,7 @@ export const db = new Dexie('tindahan-pos') as Dexie & {
   utang: EntityTable<UtangEntry, 'id'>
   expenses: EntityTable<Expense, 'id'>
   cashDays: EntityTable<CashDay, 'id'>
+  openOrders: EntityTable<OpenOrder, 'id'>
 }
 
 // UUID ids + updatedAt on every row so cloud sync can be added later.
@@ -132,7 +145,12 @@ db.version(2).stores({
   cashDays: 'id, date, updatedAt',
 })
 
+// v3: unpaid carts are saved, so they survive closing the app (several at once in Expert mode).
+db.version(3).stores({
+  openOrders: 'id, createdAt, updatedAt',
+})
+
 export const uid = () => crypto.randomUUID()
 export const now = () => Date.now()
 
-export const ALL_TABLES = ['products', 'sales', 'stockMoves', 'customers', 'utang', 'expenses', 'cashDays'] as const
+export const ALL_TABLES = ['products', 'sales', 'stockMoves', 'customers', 'utang', 'expenses', 'cashDays', 'openOrders'] as const

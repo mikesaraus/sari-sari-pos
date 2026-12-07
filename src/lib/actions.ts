@@ -1,4 +1,4 @@
-import { db, uid, now, ALL_TABLES, type Centavos, type Customer, type Expense, type PaymentMethod, type Product, type ProductUnit, type Sale, type SaleItem } from './db'
+import { db, uid, now, ALL_TABLES, type CartLine, type Centavos, type Customer, type OpenOrder, type Expense, type PaymentMethod, type Product, type ProductUnit, type Sale, type SaleItem } from './db'
 import { itemsProfit } from './profit'
 import { soonest } from './expiry'
 import { normalizeBarcode } from './barcode'
@@ -183,6 +183,65 @@ export async function completeSale(input: CompleteSaleInput): Promise<Sale> {
     }
   })
   return sale
+}
+
+/* ---------------- Open orders (unpaid carts) ---------------- */
+
+/** "Order 1", "Order 2"…: the lowest number not already used by an open order. */
+async function nextOrderLabel(label: (n: number) => string) {
+  const used = new Set((await db.openOrders.toArray()).map((o) => o.label))
+  let n = 1
+  while (used.has(label(n))) n++
+  return label(n)
+}
+
+/**
+ * Change the items of open order `id`, creating it if it doesn't exist yet (an empty cart is not saved).
+ * One transaction per change, so fast taps or scans never lose an item.
+ */
+export async function editOrder(id: string, change: (items: CartLine[]) => CartLine[], label: (n: number) => string) {
+  await db.transaction('rw', db.openOrders, async () => {
+    const t = now()
+    const order = await db.openOrders.get(id)
+    if (order) return void (await db.openOrders.update(id, { items: change(order.items), updatedAt: t }))
+    const items = change([])
+    if (items.length) await db.openOrders.add({ id, label: await nextOrderLabel(label), items, createdAt: t, updatedAt: t })
+  })
+}
+
+/** Name an order, e.g. "Table 2". Creates an empty order if it isn't saved yet, so a table can be named before ordering. */
+export async function renameOrder(id: string, name: string) {
+  const label = name.trim()
+  if (!label) return
+  await db.transaction('rw', db.openOrders, async () => {
+    const t = now()
+    if (await db.openOrders.get(id)) await db.openOrders.update(id, { label, updatedAt: t })
+    else await db.openOrders.add({ id, label, items: [], createdAt: t, updatedAt: t })
+  })
+}
+
+/** Remove an unpaid order. Returns it, for Undo (restoreOrder). */
+export async function closeOrder(id: string): Promise<OpenOrder | undefined> {
+  return db.transaction('rw', db.openOrders, async () => {
+    const order = await db.openOrders.get(id)
+    if (order) await db.openOrders.delete(id)
+    return order
+  })
+}
+
+export async function restoreOrder(order: OpenOrder) {
+  await db.openOrders.put({ ...order, updatedAt: now() })
+}
+
+/** Pay an open order: save the sale and close the order, together. */
+export async function payOrder(orderId: string, input: Omit<CompleteSaleInput, 'items'>) {
+  return db.transaction('rw', [db.openOrders, db.sales, db.products, db.stockMoves, db.customers, db.utang], async () => {
+    const order = await db.openOrders.get(orderId)
+    if (!order?.items.length) throw new Error('Nothing to pay')
+    const sale = await completeSale({ ...input, items: order.items.map(({ key: _k, ...item }) => item) })
+    await db.openOrders.delete(orderId)
+    return { sale, order }
+  })
 }
 
 /** Undo a sale: put stock back and remove the utang charge. */

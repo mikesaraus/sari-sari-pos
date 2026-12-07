@@ -53,8 +53,8 @@ function SettingsBody() {
       </Section>
 
       <Section title={t('settings.mode')}>
-        <div className="grid grid-cols-2 gap-2">
-          {(['simple', 'advanced'] as const).map((m) => (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {(['simple', 'advanced', 'expert'] as const).map((m) => (
             <button key={m} onClick={() => update({ mode: m })} className={`min-h-20 rounded-2xl border-2 p-2 text-left ${settings.mode === m ? 'border-green-700 bg-green-50' : 'border-slate-300 bg-white'}`}>
               <div className="text-lg font-extrabold">{settings.mode === m ? '● ' : '○ '}{t(`settings.${m}`)}</div>
               <div className="text-sm text-slate-600">{t(`settings.${m}Desc`)}</div>

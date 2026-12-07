@@ -18,7 +18,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const value: SettingsCtx = {
     settings,
     update,
-    advanced: settings.mode === 'advanced',
+    advanced: settings.mode !== 'simple',
+    expert: settings.mode === 'expert',
     unlocked: !settings.pin || ownerSession,
     unlock: (pin) => {
       const ok = pin === settings.pin

@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 
 export interface Settings {
   storeName: string
-  mode: 'simple' | 'advanced'
+  mode: 'simple' | 'advanced' | 'expert' // expert = advanced + several open orders at once
   pin: string // empty = no PIN. Protects editing, settings and reports.
   gcashQr: string // data URL of the owner's GCash/Maya QR code
   gcashName: string
@@ -33,7 +33,10 @@ export function loadSettings(): Settings {
 export interface SettingsCtx {
   settings: Settings
   update: (patch: Partial<Settings>) => void
+  /** Advanced features are on (Advanced or Expert mode). */
   advanced: boolean
+  /** Expert mode: several open orders at once (eateries, dine-in). */
+  expert: boolean
   /** True when no PIN is set, or the owner entered it this session. */
   unlocked: boolean
   unlock: (pin: string) => boolean

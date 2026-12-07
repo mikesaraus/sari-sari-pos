@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useTranslation } from 'react-i18next'
-import { db, type Customer, type PaymentMethod, type Product, type ProductUnit, type SaleItem } from '../lib/db'
-import { addCustomer, assignBarcode, cartTotal, completeSale, removeBarcode, voidSale } from '../lib/actions'
+import { db, uid, type CartLine, type Customer, type OpenOrder, type PaymentMethod, type Product, type ProductUnit } from '../lib/db'
+import { addCustomer, assignBarcode, cartTotal, closeOrder, editOrder, payOrder, removeBarcode, renameOrder, restoreOrder, voidSale } from '../lib/actions'
 import { findBarcode, looksLikeBarcode, normalizeBarcode } from '../lib/barcode'
 import { BarcodeScanner } from '../components/BarcodeScanner'
 import { peso, toCentavos } from '../lib/money'
@@ -12,23 +12,30 @@ import { AmountDisplay, AmountPad, Button, Modal, Page, ProductImage, inputClass
 import { useToast } from '../lib/toast'
 import { useWide } from '../lib/useWide'
 
-type CartLine = SaleItem & { key: string }
-
 const NO_PRODUCTS: Product[] = [] // stable while loading, so the memos below don't rerun
-const CART_KEY = 'cart'
-const loadCart = (): CartLine[] => {
-  try { return JSON.parse(sessionStorage.getItem(CART_KEY) || '[]') } catch { return [] }
-}
+const NO_LINES: CartLine[] = []
+const ACTIVE_ORDER_KEY = 'activeOrder' // the order Sell adds to, kept across reloads
 
 const BILLS = [20, 50, 100, 200, 500, 1000]
 
 export default function Sell() {
   const { t } = useTranslation()
-  const { advanced } = useSettings()
+  const { advanced, expert } = useSettings()
   const toast = useToast()
   const wide = useWide()
 
-  const [cart, setCart] = useState<CartLine[]>(loadCart)
+  // Carts are open orders in the database, so an unpaid cart survives closing the app.
+  // Simple/Advanced use one order; Expert keeps several (tables, dine-in) and switches between them.
+  const orders = useLiveQuery(() => db.openOrders.orderBy('createdAt').toArray(), [])
+  const [activeId, setActiveIdState] = useState(() => localStorage.getItem(ACTIVE_ORDER_KEY) || uid())
+  const setActiveId = (id: string) => { localStorage.setItem(ACTIVE_ORDER_KEY, id); setActiveIdState(id) }
+  // An id with no saved order yet is a new, empty order: it is saved when the first item is added.
+  const active: OpenOrder | undefined = orders?.find((o) => o.id === activeId) ?? (expert ? undefined : orders?.[0])
+  const orderId = active?.id ?? activeId
+  const cart = active?.items ?? NO_LINES
+  const showOrders = expert || (orders?.length ?? 0) > 1 // never hide an unpaid order, even after leaving Expert
+  const orderLabel = (n: number) => t('orders.label', { n })
+  const [renaming, setRenaming] = useState(false)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
   const [unitPick, setUnitPick] = useState<Product | null>(null)
@@ -39,7 +46,12 @@ export default function Sell() {
   const [unknownCode, setUnknownCode] = useState('')
   const [qtyKey, setQtyKey] = useState('') // cart line whose quantity is being typed
 
-  useEffect(() => { sessionStorage.setItem(CART_KEY, JSON.stringify(cart)) }, [cart])
+  /** Change the current order's items (saved right away). Ignored until the open orders have loaded. */
+  const editCart = (change: (items: CartLine[]) => CartLine[]) => {
+    if (!orders) return
+    if (orderId !== activeId) setActiveId(orderId)
+    return editOrder(orderId, change, orderLabel)
+  }
 
   const loaded = useLiveQuery(() => db.products.filter((p) => !p.archived).toArray(), [])
   const products = loaded ?? NO_PRODUCTS
@@ -51,9 +63,9 @@ export default function Sell() {
       .sort((a, b) => Number(b.favorite) - Number(a.favorite) || Number(!!a.notStocked) - Number(!!b.notStocked) || a.name.localeCompare(b.name)) // not stocked yet go last
   }, [products, search, category])
 
-  // Base units of each product in the cart, to flag lines that go past the recorded stock (the sale is still allowed).
+  // Base units of each product in all open orders, to flag lines that go past the recorded stock (the sale is still allowed).
   const inCartBase = new Map<string, number>()
-  for (const l of cart) if (l.productId) inCartBase.set(l.productId, (inCartBase.get(l.productId) ?? 0) + l.qty * l.factor)
+  for (const l of (orders ?? []).flatMap((o) => o.items)) if (l.productId) inCartBase.set(l.productId, (inCartBase.get(l.productId) ?? 0) + l.qty * l.factor)
   const overStock = (l: CartLine) => {
     const p = l.productId ? products.find((x) => x.id === l.productId) : undefined
     return p && (inCartBase.get(p.id) ?? 0) > p.stock ? p : undefined
@@ -64,7 +76,7 @@ export default function Sell() {
 
   const add = (p: Product, u: ProductUnit) => {
     const key = `${p.id}:${u.id}`
-    setCart((c) => {
+    editCart((c) => {
       const existing = c.find((l) => l.key === key)
       if (existing) return c.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l))
       return [...c, { key, productId: p.id, name: p.name, unitName: u.name, factor: u.factor, qty: 1, price: u.price, cost: p.cost * u.factor }]
@@ -77,7 +89,7 @@ export default function Sell() {
   /** A scanned or typed barcode: add the matching unit, or ask which product it is. */
   const onBarcode = (raw: string) => {
     setScanning(false)
-    if (!loaded) return // products still loading: don't mistake a known code for a new one
+    if (!loaded || !orders) return // still loading: don't mistake a known code for a new one
     const hit = findBarcode(products, raw)
     if (hit) {
       add(hit.product, hit.unit)
@@ -113,28 +125,36 @@ export default function Sell() {
   }, [])
 
   const changeQty = (key: string, delta: number) =>
-    setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: l.qty + delta } : l)).filter((l) => l.qty > 0))
+    editCart((c) => c.map((l) => (l.key === key ? { ...l, qty: l.qty + delta } : l)).filter((l) => l.qty > 0))
 
   /** A typed quantity (e.g. 20 for a bulk buy). 0 removes the line, like − does (an Undo toast would sit under the open cart). */
   const setQty = (key: string, qty: number) => {
-    const next = cart.map((l) => (l.key === key ? { ...l, qty } : l)).filter((l) => l.qty > 0)
-    setCart(next)
+    editCart((c) => c.map((l) => (l.key === key ? { ...l, qty } : l)).filter((l) => l.qty > 0))
     setQtyKey('')
-    if (!next.length) setShowCart(false)
+    if (qty === 0 && cart.every((l) => l.key === key)) setShowCart(false)
   }
   const qtyLine = cart.find((l) => l.key === qtyKey)
 
+  /** Pay the current order: the sale is saved and the order closes. Undo voids the sale and reopens the order. */
   const finish = async (payment: PaymentMethod, cashReceived?: number, customer?: Customer) => {
-    const sale = await completeSale({ items: cart.map(({ key: _k, ...i }) => i), payment, cashReceived, customerId: customer?.id })
-    const previousCart = cart
-    setCart([])
+    const { sale, order } = await payOrder(orderId, { payment, cashReceived, customerId: customer?.id })
+    setActiveId(uid()) // the next tap starts a new order
     setShowPay(false)
     setShowCart(false)
     const msg = payment === 'utang' ? t('sell.savedUtang', { amount: peso(sale.total), name: customer?.name }) : t('sell.saved', { amount: peso(sale.total) })
-    toast(msg, async () => { await voidSale(sale.id); setCart(previousCart) })
+    toast(msg, async () => { await voidSale(sale.id); await restoreOrder(order); setActiveId(order.id) })
   }
 
-  const clearCart = () => { const prev = cart; setCart([]); setShowCart(false); toast(t('sell.cleared'), () => setCart(prev)) }
+  /** Clear all (Expert: close the order), with Undo. */
+  const clearCart = async () => {
+    const order = await closeOrder(orderId)
+    setShowCart(false)
+    setActiveId(uid())
+    if (order) toast(expert ? t('orders.closed', { label: order.label }) : t('sell.cleared'), async () => { await restoreOrder(order); setActiveId(order.id) })
+  }
+  const clearLabel = expert ? `🗑 ${t('orders.close')}` : `🗑 ${t('sell.clear')}`
+  const cartTitle = expert ? active?.label ?? t('orders.new') : t('sell.cart')
+
 
   // The cart's item rows: in a popup on phones, and in the side panel on tablets and computers.
   const cartLines = (
@@ -161,6 +181,25 @@ export default function Sell() {
     <Page title={t('nav.sell')} wide="full">
       <div className="lg:flex lg:items-start lg:gap-4">
         <div className="min-w-0 flex-1">
+          {showOrders && orders && (
+            // Wraps instead of scrolling sideways, so every open order is always in view.
+            <div className="mb-3 flex flex-wrap gap-2">
+              {orders.map((o) => (
+                <button key={o.id} onClick={() => setActiveId(o.id)} aria-pressed={o.id === active?.id}
+                  className={`min-h-14 max-w-[12rem] shrink-0 rounded-2xl border-2 px-3 text-left leading-tight ${o.id === active?.id ? 'border-green-700 bg-green-700 text-white' : 'border-slate-300 bg-white'}`}>
+                  <span className="block truncate font-extrabold">{o.label}</span>
+                  <span className="block text-sm tabular-nums">{peso(cartTotal(o.items))}</span>
+                </button>
+              ))}
+              {expert && (
+                <button onClick={() => setActiveId(uid())} aria-pressed={!active}
+                  className={`min-h-14 shrink-0 rounded-2xl border-2 border-dashed px-3 font-bold ${!active ? 'border-green-700 bg-green-50' : 'border-slate-400 bg-white'}`}>
+                  + {t('orders.add')}
+                </button>
+              )}
+              {expert && <Button variant="secondary" className="!px-3" onClick={() => setRenaming(true)}>✏️ {t('orders.rename')}</Button>}
+            </div>
+          )}
           <div className="mb-3 flex gap-2">
             <input className={inputClass} placeholder={`🔍 ${t('sell.search')}`} value={search} onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && looksLikeBarcode(search)) { onBarcode(search.trim()); setSearch('') } }} />
@@ -199,14 +238,14 @@ export default function Sell() {
         </div>
 
         {/* Tablets and computers: the cart is always open beside the products */}
-        {wide && <aside aria-label={t('sell.cart')} className="sticky top-20 flex max-h-[calc(100dvh-6rem)] w-[22rem] shrink-0 flex-col rounded-2xl bg-white p-3 shadow">
-          <h2 className="text-2xl font-extrabold">🧺 {t('sell.cart')}</h2>
+        {wide && <aside aria-label={cartTitle} className="sticky top-20 flex max-h-[calc(100dvh-6rem)] w-[22rem] shrink-0 flex-col rounded-2xl bg-white p-3 shadow">
+          <h2 className="truncate text-2xl font-extrabold">🧺 {cartTitle}</h2>
           {cart.length === 0 ? <p className="py-6 text-center text-lg text-slate-600">{t('sell.cartEmpty')}</p> : (
             <>
               <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">{cartLines}</div>
               <div className="mb-3 flex justify-between border-t pt-2 text-2xl font-extrabold"><span>{t('sell.total')}</span><span className="tabular-nums">{peso(total)}</span></div>
               <Button className="mb-2 w-full text-2xl" onClick={() => setShowPay(true)}>{t('sell.pay')} {peso(total)}</Button>
-              <Button variant="secondary" className="w-full" onClick={clearCart}>🗑 {t('sell.clear')}</Button>
+              <Button variant="secondary" className="w-full" onClick={clearCart}>{clearLabel}</Button>
             </>
           )}
         </aside>}
@@ -233,19 +272,26 @@ export default function Sell() {
         </div>
       </Modal>
 
-      <Modal open={showCart && !wide} onClose={() => setShowCart(false)} title={t('sell.cart')}>
+      <Modal open={showCart && !wide} onClose={() => setShowCart(false)} title={cartTitle}>
         {cartLines}
         <div className="mb-3 flex justify-between text-2xl font-extrabold"><span>{t('sell.total')}</span><span>{peso(total)}</span></div>
         <div className="grid grid-cols-2 gap-2">
-          <Button variant="secondary" onClick={clearCart}>🗑 {t('sell.clear')}</Button>
+          <Button variant="secondary" onClick={clearCart}>{clearLabel}</Button>
           <Button onClick={() => { setShowCart(false); setShowPay(true) }}>{t('sell.pay')}</Button>
         </div>
       </Modal>
 
+      {renaming && <RenameOrder current={active?.label ?? ''} onClose={() => setRenaming(false)} onSave={async (name) => {
+        await renameOrder(orderId, name)
+        if (orderId !== activeId) setActiveId(orderId)
+        setRenaming(false)
+        toast(t('orders.renamed', { label: name.trim() }))
+      }} />}
+
       {qtyLine && <QtyPad line={qtyLine} onClose={() => setQtyKey('')} onSet={(n) => setQty(qtyLine.key, n)} />}
 
       {showOther && <OtherAmount onClose={() => setShowOther(false)} onAdd={(amount, note) => {
-        setCart((c) => [...c, { key: crypto.randomUUID(), productId: null, name: note || t('sell.otherAmount'), unitName: '-', factor: 1, qty: 1, price: amount, cost: 0 }])
+        editCart((c) => [...c, { key: uid(), productId: null, name: note || t('sell.otherAmount'), unitName: '-', factor: 1, qty: 1, price: amount, cost: 0 }])
         setShowOther(false)
       }} />}
 
@@ -307,6 +353,22 @@ function AssignBarcode({ code, products, onPick, onClose }: { code: string; prod
 }
 
 /** Mounted only while open, so it always starts empty. */
+function RenameOrder({ current, onClose, onSave }: { current: string; onClose: () => void; onSave: (name: string) => void }) {
+  const { t } = useTranslation()
+  const [name, setName] = useState(current)
+  const picks = [1, 2, 3, 4, 5, 6].map((n) => t('orders.table', { n })).concat(t('orders.takeOut'))
+  return (
+    <Modal open onClose={onClose} title={t('orders.renameTitle')}>
+      <div className="mb-3 grid grid-cols-3 gap-2">
+        {picks.map((p) => <Button key={p} variant="secondary" className="!px-2" onClick={() => onSave(p)}>{p}</Button>)}
+      </div>
+      <input className={`${inputClass} mb-3`} placeholder={t('orders.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)}
+        aria-label={t('orders.nameLabel')} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) onSave(name) }} />
+      <Button className="w-full text-xl" disabled={!name.trim()} onClick={() => onSave(name)}>✓ {t('common.save')}</Button>
+    </Modal>
+  )
+}
+
 function QtyPad({ line, onClose, onSet }: { line: CartLine; onClose: () => void; onSet: (qty: number) => void }) {
   const { t } = useTranslation()
   const [value, setValue] = useState('') // starts empty, so typing 20 doesn't become 120

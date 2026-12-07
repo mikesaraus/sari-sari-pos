@@ -29,7 +29,7 @@ test('opening cash is added to the cash that should be in the drawer, with Undo'
   await expect(drawer(page)).not.toContainText('Opening cash')
 })
 
-test('a backup made before opening cash existed still restores', async ({ page }, testInfo) => {
+test('a backup made before opening cash and open orders existed still restores', async ({ page }, testInfo) => {
   await setSettings(page, { mode: 'advanced' })
   const t = Date.now()
   const oldBackup = {
@@ -50,4 +50,8 @@ test('a backup made before opening cash existed still restores', async ({ page }
   await expect(page.getByRole('link', { name: /Old product/ })).toContainText('4 piece')
   await page.goto('#/report')
   await expect(drawer(page).getByRole('button', { name: /Opening cash/ })).toBeVisible()
+  // it has no open orders table either (added later): selling still works
+  await page.goto('#/sell')
+  await page.getByRole('button', { name: /Old product/ }).click()
+  await expect(page.getByRole('button', { name: 'Pay ₱10' })).toBeVisible()
 })
