@@ -11,12 +11,13 @@ A simple, fast POS with full inventory for small PH sari-sari stores. Many owner
 
 ## Status (updated 2026-12-07)
 - ✅ **MVP done** (commit `0e182dc`): Home, Sell (photo grid, tingi units, Other amount, sukli bill buttons, cash/GCash/utang, Undo), Utang ledger (payments, manual utang, SMS/share reminder), Products (photo, units, restock, stock count, low stock), Report (periods, best sellers; Advanced: cash drawer, expenses, owner take, void), Settings (Simple/Advanced, PIN, GCash QR, JSON backup/restore, CSV export), GitHub Pages workflow.
-- ✅ Verified: `npm run test:e2e` (Playwright, phone screen, in `e2e/`) passes 33/33 with 0 console errors. `npm run lint` has 0 warnings.
+- ✅ Verified: `npm run test:e2e` (Playwright, phone screen, in `e2e/`) passes 34/34 with 0 console errors. `npm run lint` has 0 warnings.
 - ✅ **Gap fixes (on `main`, deployed):** #1 profit is honest when cost is missing; #2 negative stock is allowed and flagged; #3 edit/remove customers, restore removed products and customers; #4 PNG app icons (installable in Chrome). #5 e2e tests are in the repo, plus a fix for the Undo toast blocking the Pay bar; #6 lint at 0 warnings; #7 expiry dates and alerts; #8 opening cash.
 - ✅ **Starter catalog (v1, 2026-12-07):** "Add common products" adds 149 common sari-sari products at stock 0, each with a price and a picture. Details are under v1 features below.
 - ✅ **Barcode scanning (v1, 2026-12-07):** USB scanners, camera scanning, and remembering unknown codes. Details are under v1 features below.
 - ✅ **Fixes (2026-12-07):** PINs that start with 0 now work; the PIN pad used to drop the leading 0. The PIN pad no longer jumps when the first digit is typed. The Products CSV now has one number per column and opens correctly in Excel.
-- ⏳ **Next (v1):** Capacitor Android app, Filipino translation (`src/i18n/fil.ts`), Bluetooth receipt printer. Barcodes for the starter catalog are still to do (see below).
+- ⏳ **Next (v1):** Capacitor Android app, Filipino translation (`src/i18n/fil.ts`), Bluetooth receipt printer.
+- ✅ **Starter catalog barcodes (2026-12-07):** 37 of the 149 starter products have barcodes from Open Food Facts. Details are under barcode scanning below.
 - Not done yet: tested on a real low-end Android; usability test with an actual store owner; real-device check of the install prompt and home-screen icon (Android + iPhone).
 
 ## Known gaps / TODO (as of 2026-12-07)
@@ -45,7 +46,7 @@ A simple, fast POS with full inventory for small PH sari-sari stores. Many owner
   - **Camera** (`src/lib/scanner.ts`, `components/BarcodeScanner.tsx`): uses the built-in `BarcodeDetector` (Chrome on Android). Otherwise it loads the `barcode-detector` ponyfill with the ZXing WebAssembly file shipped in the app, not from a CDN (versions pinned: barcode-detector 3.2.5, zxing-wasm 3.1.8). The 0.9 MB `.wasm` file is cached the first time it's used (Workbox runtime cache), so it isn't downloaded by every phone up front. The popup always has a "type the number under the barcode" box for when the camera can't read the code.
   - **CSV:** the Products CSV has Barcode and "Unit N barcode" columns, written as `="…"` so Excel keeps all 13 digits.
   - **Not done:**
-    - **Starter catalog barcodes:** Open Food Facts now needs an account for any search beyond page 1, so it can't be queried in bulk without logging in. The options are its full data dump (several GB) or a contributor account. Until then, stores collect codes as they sell, through "New barcode".
+    - **Barcodes for the other 112 starter products:** each store collects them as it sells, through "New barcode". Done so far (2026-12-07): `src/lib/catalogBarcodes.ts` maps 37 starter products to barcodes from Open Food Facts (ODbL; the credit is shown under the "Add common products" button). OFF's search API needs an account past page 1, so I streamed the full CSV export (1.5 GB, not saved) and kept the 9,626 products sold in the Philippines. Each candidate was checked by hand, and a code is kept only when brand, product, flavor and size all match and the check digit is valid. "Add common products" also fills barcodes on starter products the store already has, if they have none and the code isn't used by another product.
     - **Real-device test:** camera scanning still needs testing on a real Android phone and iPhone. The e2e tests cover USB scanning, the typed number, packs and moving a code, but not the live camera.
 - ✅ **Starter catalog** (2026-12-07):
   - **Where:** an "Add common products" button appears on the empty Products page and in Settings. One tap adds 149 products at stock 0, and Undo removes them. It skips any name the store already has, including removed products.

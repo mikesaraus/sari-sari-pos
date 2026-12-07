@@ -50,3 +50,24 @@ test('starter products skip names you already have, and stocking one makes it no
   await page.getByRole('button', { name: /Add common products/ }).click()
   await expect(page.getByText('You already have all the common products')).toBeVisible()
 })
+
+test('starter products come with barcodes where known, also for ones you already have', async ({ page }) => {
+  await addProduct(page, { name: 'Milo Sachet 24g', price: '16' }) // the owner's own, no barcode yet
+  await page.goto('#/settings')
+  await page.getByRole('button', { name: /Add common products/ }).click()
+  await expect(page.getByText(/Added \d+ products/)).toBeVisible()
+  await expect(page.getByText(/Barcodes from Open Food Facts/)).toBeVisible()
+
+  await page.goto('#/sell')
+  await expect(page.getByRole('button', { name: /Pancit Canton Original/ })).toBeVisible()
+  for (const code of ['4807770271229', '4800361413480']) { // Pancit Canton Original, Milo
+    await page.keyboard.type(code)
+    await page.keyboard.press('Enter')
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: /^🧺/ }).click()
+  const cart = page.getByRole('dialog', { name: 'Items' })
+  await expect(cart).toContainText('Lucky Me! Pancit Canton Original 60g')
+  await expect(cart).toContainText('Milo Sachet 24g')
+  await expect(cart).toContainText('₱16') // the owner's price was kept
+})

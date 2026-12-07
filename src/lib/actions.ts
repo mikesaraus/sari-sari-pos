@@ -68,21 +68,42 @@ export async function archiveProduct(id: string, archived = true) {
 
 /**
  * Add the starter catalog with stock 0, skipping names the store already has (removed ones too).
- * Returns the new ids, for Undo.
+ * Starter products the store already has, with no barcode yet, get the catalog barcode.
+ * A barcode already used by another product is never taken. Returns the new ids (for Undo) and how many got a barcode.
  */
-export async function addStarterProducts(): Promise<string[]> {
+export async function addStarterProducts(): Promise<{ added: string[]; barcoded: number }> {
   // Loaded only when needed, so the catalog and its pictures stay out of the main bundle.
-  const [{ CATALOG }, { ICONS }] = await Promise.all([import('./catalog'), import('./catalogIcons')])
+  const [{ CATALOG }, { ICONS }, { CATALOG_BARCODES }] = await Promise.all([import('./catalog'), import('./catalogIcons'), import('./catalogBarcodes')])
   return db.transaction('rw', db.products, async () => {
-    const have = new Set((await db.products.toArray()).map((p) => p.name.trim().toLowerCase()))
+    const all = await db.products.toArray()
+    const byName = new Map(all.map((p) => [p.name.trim().toLowerCase(), p]))
+    const used = new Set(all.flatMap((p) => p.units.flatMap((u) => u.barcodes ?? [])))
+    const takeCode = (name: string) => {
+      const code = CATALOG_BARCODES[name]
+      if (!code || used.has(code)) return undefined
+      used.add(code)
+      return code
+    }
     const t = now()
-    const rows: Product[] = CATALOG.filter((c) => !have.has(c.name.toLowerCase())).map((c) => ({
-      id: uid(), name: c.name, category: c.category, photo: ICONS[c.icon], baseUnit: c.unit,
-      units: [{ id: uid(), name: c.unit, factor: 1, price: c.price }, ...(c.pack ? [{ id: uid(), ...c.pack }] : [])],
-      stock: 0, cost: 0, lowStock: 5, favorite: false, archived: false, notStocked: true, createdAt: t, updatedAt: t,
-    }))
+    let barcoded = 0
+    for (const c of CATALOG) {
+      const p = byName.get(c.name.toLowerCase())
+      if (!p || p.units.some((u) => u.barcodes?.length)) continue
+      const code = takeCode(c.name)
+      if (!code) continue
+      await db.products.update(p.id, { units: p.units.map((u, i) => (i === 0 ? { ...u, barcodes: [code] } : u)), updatedAt: t })
+      barcoded++
+    }
+    const rows: Product[] = CATALOG.filter((c) => !byName.has(c.name.toLowerCase())).map((c) => {
+      const code = takeCode(c.name)
+      return {
+        id: uid(), name: c.name, category: c.category, photo: ICONS[c.icon], baseUnit: c.unit,
+        units: [{ id: uid(), name: c.unit, factor: 1, price: c.price, ...(code ? { barcodes: [code] } : {}) }, ...(c.pack ? [{ id: uid(), ...c.pack }] : [])],
+        stock: 0, cost: 0, lowStock: 5, favorite: false, archived: false, notStocked: true, createdAt: t, updatedAt: t,
+      }
+    })
     await db.products.bulkAdd(rows)
-    return rows.map((r) => r.id)
+    return { added: rows.map((r) => r.id), barcoded }
   })
 }
 

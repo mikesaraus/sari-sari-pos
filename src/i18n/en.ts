@@ -162,6 +162,8 @@ const en = {
     starterAdd: 'Add common products',
     starterAdded: 'Added {{count}} products',
     starterNone: 'You already have all the common products',
+    starterBarcoded: 'Added barcodes to {{count}} products',
+    starterCredit: 'Barcodes from Open Food Facts (openfoodfacts.org), shared under the Open Database License.',
     starterOr: 'Or tap “Add product” to add your own.',
   },
   report: {

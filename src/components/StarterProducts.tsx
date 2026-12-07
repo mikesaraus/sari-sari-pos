@@ -8,14 +8,15 @@ export function StarterProducts() {
   const { t } = useTranslation()
   const toast = useToast()
   const add = async () => {
-    const ids = await addStarterProducts()
-    if (!ids.length) return toast(t('products.starterNone'))
-    toast(t('products.starterAdded', { count: ids.length }), () => removeStarterProducts(ids))
+    const { added, barcoded } = await addStarterProducts()
+    if (added.length) return toast(t('products.starterAdded', { count: added.length }), () => removeStarterProducts(added))
+    toast(barcoded ? t('products.starterBarcoded', { count: barcoded }) : t('products.starterNone'))
   }
   return (
     <div>
       <p className="mb-3 text-slate-700">{t('products.starterHint')}</p>
       <Button className="w-full" onClick={add}>🛒 {t('products.starterAdd')}</Button>
+      <p className="mt-2 text-sm text-slate-500">{t('products.starterCredit')}</p>
     </div>
   )
 }
