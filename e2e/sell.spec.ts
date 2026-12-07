@@ -96,3 +96,33 @@ test('an open modal covers the Undo toast, so its buttons cannot hit Undo by mis
   await page.goto('#/products')
   await expect(page.getByRole('link', { name: /Candy/ })).toContainText('48 piece') // both sales kept
 })
+
+test('tapping the quantity in the cart lets you type a bulk amount', async ({ page }) => {
+  await addProduct(page, { name: 'Candy', price: '8', stock: '50' })
+  await addProduct(page, { name: 'Gum', price: '2', stock: '50' })
+  await page.goto('#/sell')
+  await page.getByRole('button', { name: /Candy/ }).first().click()
+  await page.getByRole('button', { name: /Gum/ }).first().click()
+  await page.getByRole('button', { name: '🧺 2' }).click()
+
+  await page.getByRole('button', { name: 'Type how many Candy' }).click()
+  await tapPad(page, '20')
+  await expect(page.getByRole('dialog', { name: 'How many?' })).toContainText('₱160')
+  await page.getByRole('button', { name: /Done/ }).click()
+  await expect(page.getByRole('button', { name: 'Type how many Candy' })).toHaveText('20')
+  await expect(page.getByRole('dialog', { name: 'Items' })).toContainText('₱162')
+
+  // 0 removes the line, like the − button
+  await page.getByRole('button', { name: 'Type how many Gum' }).click()
+  await tapPad(page, '0')
+  await page.getByRole('button', { name: /Done/ }).click()
+  await expect(page.getByRole('button', { name: 'Type how many Gum' })).toHaveCount(0)
+  await page.getByRole('button', { name: /Close/ }).click()
+
+  await page.getByRole('button', { name: 'Pay ₱160' }).click()
+  await page.getByRole('button', { name: 'Exact' }).click()
+  await page.getByRole('button', { name: /Done/ }).click()
+  await expect(page.getByText('Sale saved: ₱160')).toBeVisible()
+  await page.goto('#/products')
+  await expect(page.getByRole('link', { name: /Candy/ })).toContainText('30 piece')
+})

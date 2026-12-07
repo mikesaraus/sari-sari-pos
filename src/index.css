@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Large base size for older users and readable text everywhere */
+/* Large base size for older users. Settings > Screen size overrides it (applyTextSize in src/lib/settings.ts). */
 html { font-size: 20px; }
 body { @apply bg-slate-50 text-slate-900 antialiased; -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; touch-action: manipulation; }

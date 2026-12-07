@@ -35,7 +35,7 @@ export function ProductList() {
   const filtered = lowOnly || expOnly
 
   return (
-    <Page title={t('nav.products')}>
+    <Page title={t('nav.products')} wide>
       <div className="mb-3 flex gap-2">
         <input className={inputClass} placeholder={`🔍 ${t('products.search')}`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <Link to="/products/new" className="flex min-h-14 shrink-0 items-center rounded-2xl bg-green-700 px-5 font-bold text-white">+ {t('products.add')}</Link>
@@ -47,7 +47,7 @@ export function ProductList() {
           <Button className="!px-2" variant={expOnly ? 'warning' : 'secondary'} onClick={() => setParams({ exp: '1' })}>⏰ {t('products.expiringOnly', { count: expiring.length })}</Button>
         )}
       </div>
-      <ul className="grid grid-cols-1 gap-2">
+      <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3">
         {list.map((p) => (
           <li key={p.id}>
             <Link to={`/products/${p.id}`} className="flex items-center gap-3 rounded-2xl bg-white p-2 shadow active:bg-slate-100">

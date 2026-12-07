@@ -19,21 +19,26 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
   return <button {...props} className={`min-h-14 rounded-2xl px-5 py-3 font-bold transition-colors ${variants[variant]} ${className}`} />
 }
 
-export function Page({ title, children, back = true, right }: { title: string; children: ReactNode; back?: boolean; right?: ReactNode }) {
+/** `wide` lets a page use more of a tablet or desktop screen (1024px and up); `full` uses all of it. Phones look the same. */
+export function Page({ title, children, back = true, right, wide }: { title: string; children: ReactNode; back?: boolean; right?: ReactNode; wide?: boolean | 'full' }) {
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const width = `max-w-3xl ${wide === 'full' ? 'lg:max-w-none' : wide ? 'lg:max-w-7xl' : ''}`
   return (
-    <div className="mx-auto flex min-h-dvh max-w-3xl flex-col">
-      <header className="sticky top-0 z-20 flex items-center gap-2 bg-green-700 px-3 py-2 text-white shadow">
-        {back && (
-          <button onClick={() => navigate(-1)} className="min-h-14 rounded-xl px-3 text-lg font-bold active:bg-green-800" aria-label={t('common.back')}>
-            ← {t('common.back')}
-          </button>
-        )}
-        <h1 className="flex-1 truncate px-2 text-xl font-extrabold">{title}</h1>
-        {right}
+    // The green header always spans the whole screen; its contents and the page line up in the same column.
+    <div className="flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-20 bg-green-700 text-white shadow">
+        <div className={`mx-auto flex items-center gap-2 px-3 py-2 ${width}`}>
+          {back && (
+            <button onClick={() => navigate(-1)} className="min-h-14 rounded-xl px-3 text-lg font-bold active:bg-green-800" aria-label={t('common.back')}>
+              ← {t('common.back')}
+            </button>
+          )}
+          <h1 className="flex-1 truncate px-2 text-xl font-extrabold">{title}</h1>
+          {right}
+        </div>
       </header>
-      <main className="flex-1 p-3 pb-32">{children}</main>
+      <main className={`mx-auto w-full flex-1 p-3 pb-32 ${width}`}>{children}</main>
     </div>
   )
 }

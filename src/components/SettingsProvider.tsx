@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { SETTINGS_KEY, SettingsContext, loadSettings, type Settings, type SettingsCtx } from '../lib/settings'
+import { SETTINGS_KEY, SettingsContext, applyTextSize, loadSettings, type Settings, type SettingsCtx } from '../lib/settings'
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState(loadSettings)
@@ -7,6 +7,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const update = (patch: Partial<Settings>) => {
     if (patch.pin) setOwnerSession(true) // whoever just set the PIN stays unlocked
+    if (patch.textSize) applyTextSize(patch.textSize)
     setSettings((s) => {
       const next = { ...s, ...patch }
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(next))

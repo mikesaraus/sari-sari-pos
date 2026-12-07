@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { exportBackup, exportProductsCsv, exportSalesCsv, importBackup, lastBackupAt } from '../lib/actions'
 import { resizeKeepAspect } from '../lib/photo'
-import { useSettings } from '../lib/settings'
+import { TEXT_SIZES, TEXT_SIZE_PX, useSettings } from '../lib/settings'
 import { Button, Field, Page, PinGate, inputClass } from '../components/ui'
 import { useToast } from '../lib/toast'
 import { StarterProducts } from '../components/StarterProducts'
@@ -14,7 +14,7 @@ export default function Settings() {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="mb-4 rounded-2xl bg-white p-4 shadow">
+    <section className="mb-4 break-inside-avoid rounded-2xl bg-white p-4 shadow">
       <h2 className="mb-3 text-xl font-extrabold">{title}</h2>
       {children}
     </section>
@@ -30,11 +30,26 @@ function SettingsBody() {
   const last = lastBackupAt()
 
   return (
-    <Page title={t('nav.settings')}>
+    <Page title={t('nav.settings')} wide>
+      <div className="lg:columns-2 lg:gap-4">
       <Section title={t('settings.store')}>
         <Field label={t('settings.storeName')}>
           <input className={inputClass} value={settings.storeName} onChange={(e) => update({ storeName: e.target.value })} />
         </Field>
+      </Section>
+
+      <Section title={t('settings.textSize')}>
+        <p className="mb-3 text-slate-600">{t('settings.textSizeHint')}</p>
+        <div className="grid gap-2">
+          {TEXT_SIZES.map((size) => (
+            // Each choice is drawn in its own size (px, not rem), so the owner sees what they get.
+            <button key={size} onClick={() => update({ textSize: size })} aria-pressed={settings.textSize === size}
+              className={`min-h-14 rounded-2xl border-2 px-4 py-2 text-left ${settings.textSize === size ? 'border-green-700 bg-green-50' : 'border-slate-300 bg-white'}`}>
+              <div className="font-extrabold" style={{ fontSize: TEXT_SIZE_PX[size] * 1.125 }}>{settings.textSize === size ? '● ' : '○ '}{t(`settings.${size}`)}</div>
+              <div className="text-slate-600" style={{ fontSize: TEXT_SIZE_PX[size] * 0.875 }}>{t(`settings.${size}Desc`)}</div>
+            </button>
+          ))}
+        </div>
       </Section>
 
       <Section title={t('settings.mode')}>
@@ -103,6 +118,7 @@ function SettingsBody() {
       </Section>
 
       <p className="text-center text-sm text-slate-500">{t('settings.offlineNote')}</p>
+      </div>
     </Page>
   )
 }

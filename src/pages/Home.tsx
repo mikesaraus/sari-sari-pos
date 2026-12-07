@@ -41,13 +41,13 @@ export default function Home() {
   })
 
   return (
-    <div className="mx-auto min-h-dvh max-w-3xl p-3 pb-10">
+    <div className="mx-auto min-h-dvh max-w-3xl p-3 pb-10 lg:max-w-7xl">
       <header className="mb-3 flex items-center gap-2">
         <h1 className="flex-1 truncate text-3xl font-extrabold text-green-800">🏪 {settings.storeName}</h1>
         <Link to="/settings" className="flex min-h-14 items-center rounded-2xl border-2 border-slate-300 bg-white px-4 font-bold">⚙️ {t('nav.settings')}</Link>
       </header>
 
-      <section className="mb-4 grid grid-cols-2 gap-2 rounded-3xl bg-white p-4 shadow">
+      <section className="mb-4 grid grid-cols-2 gap-2 rounded-3xl bg-white p-4 shadow lg:grid-cols-3">
         <div>
           <div className="font-bold text-slate-600">{t('home.salesToday')}</div>
           <div className="text-3xl font-extrabold tabular-nums text-green-700">{peso(stats?.sales ?? 0)}</div>
@@ -65,9 +65,9 @@ export default function Home() {
           )}
         </div>
         {stats?.known && stats.noCostSales > 0 && (
-          <Link to="/products" className="col-span-2 text-sm font-bold text-amber-800 underline">{t('home.noCostNote', { amount: peso(stats.noCostSales) })}</Link>
+          <Link to="/products" className="col-span-2 text-sm font-bold text-amber-800 underline lg:order-last lg:col-span-3">{t('home.noCostNote', { amount: peso(stats.noCostSales) })}</Link>
         )}
-        <div className="col-span-2 border-t pt-2">
+        <div className="col-span-2 border-t pt-2 lg:col-span-1 lg:border-t-0 lg:pt-0">
           <span className="font-bold text-slate-600">{t('home.unpaidUtang')}: </span>
           <span className="text-2xl font-extrabold tabular-nums text-red-700">{peso(stats?.utang ?? 0)}</span>
         </div>
@@ -94,11 +94,11 @@ export default function Home() {
         </Link>
       )}
 
-      <nav className="grid grid-cols-2 gap-3">
-        <Tile to="/sell" icon="🛒" label={t('nav.sell')} color="bg-green-700 text-white col-span-2" />
+      <nav className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Tile to="/sell" icon="🛒" label={t('nav.sell')} color="bg-green-700 text-white col-span-2 lg:col-span-1" />
         <Tile to="/utang" icon="📒" label={t('nav.utang')} color="bg-amber-300 text-slate-900" />
         <Tile to="/products" icon="📦" label={t('nav.products')} color="bg-sky-600 text-white" />
-        <Tile to="/report" icon="📊" label={t('nav.report')} color="bg-white text-slate-900 col-span-2" />
+        <Tile to="/report" icon="📊" label={t('nav.report')} color="bg-white text-slate-900 col-span-2 lg:col-span-1" />
       </nav>
     </div>
   )

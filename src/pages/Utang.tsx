@@ -25,7 +25,7 @@ export function UtangList() {
   const totalOwed = customers.reduce((s, c) => s + Math.max(0, c.balance), 0)
 
   return (
-    <Page title={t('nav.utang')}>
+    <Page title={t('nav.utang')} wide>
       <div className="mb-3 rounded-2xl bg-amber-100 p-4">
         <div className="font-bold">{t('utang.totalOwed')}</div>
         <div className="text-4xl font-extrabold tabular-nums text-red-700">{peso(totalOwed)}</div>
@@ -34,7 +34,7 @@ export function UtangList() {
         <input className={inputClass} placeholder={`🔍 ${t('utang.search')}`} value={search} onChange={(e) => setSearch(e.target.value)} />
         <Button onClick={() => { setName(search); setPhone(''); setAdding(true) }} className="shrink-0">+ {t('utang.add')}</Button>
       </div>
-      <ul className="grid grid-cols-1 gap-2">
+      <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3">
         {list.map((c) => (
           <li key={c.id}>
             <Link to={`/utang/${c.id}`} className="flex min-h-16 items-center rounded-2xl bg-white p-4 shadow active:bg-slate-100">

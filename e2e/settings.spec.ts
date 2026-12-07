@@ -29,3 +29,18 @@ test('the PIN pad does not move when the first digit is typed', async ({ page })
   await one.click()
   expect((await one.boundingBox())?.y).toBe(before?.y)
 })
+
+test('screen size makes everything smaller and is remembered', async ({ page }) => {
+  const rootPx = () => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+  await page.goto('#/settings')
+  expect(await rootPx()).toBe('20px') // Larger is the default
+  await page.getByRole('button', { name: /Smaller/ }).click()
+  expect(await rootPx()).toBe('16px')
+  await expect(page.getByRole('button', { name: /Smaller/ })).toHaveAttribute('aria-pressed', 'true')
+  const save = await page.getByRole('button', { name: /Save backup file/ }).boundingBox()
+  expect(save!.height).toBeGreaterThanOrEqual(56) // tap targets stay at least 56px
+  await page.reload()
+  expect(await rootPx()).toBe('16px')
+  await page.getByRole('button', { name: /Medium/ }).click()
+  expect(await rootPx()).toBe('18px')
+})

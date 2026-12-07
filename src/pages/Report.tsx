@@ -91,7 +91,7 @@ function ReportBody() {
   }
 
   return (
-    <Page title={t('nav.report')}>
+    <Page title={t('nav.report')} wide>
       <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {periods.map(([p, label]) => (
           <button key={p} onClick={() => setPeriod(p)} className={`min-h-14 rounded-2xl border-2 font-bold ${period === p ? 'border-green-700 bg-green-700 text-white' : 'border-slate-300 bg-white'}`}>{label}</button>
@@ -100,7 +100,7 @@ function ReportBody() {
 
       {data && (
         <>
-          <div className="mb-3 grid grid-cols-2 gap-2">
+          <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-3">
             <Stat label={t('report.sales')} value={peso(data.total)} tone="text-green-700" />
             <Stat label={t('report.profit')} value={data.count > 0 && !data.known ? '—' : peso(data.profit - data.spent)} />
             <Stat label={`💵 ${t('pay.cash')}`} value={peso(data.byMethod.cash)} />
@@ -112,6 +112,7 @@ function ReportBody() {
           {data.count > 0 && !data.known && <p className="-mt-2 mb-4 font-bold text-amber-800">{t('home.noCostYet')}</p>}
           {data.known && data.noCostSales > 0 && <p className="-mt-2 mb-4 font-bold text-amber-800">{t('home.noCostNote', { amount: peso(data.noCostSales) })}</p>}
 
+          <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-4">
           {advanced && (
             <section className="mb-4 rounded-2xl bg-white p-3 shadow">
               <h2 className="mb-2 text-xl font-extrabold">{t('report.cashDrawer')}</h2>
@@ -145,6 +146,7 @@ function ReportBody() {
             </section>
           )}
 
+          <div className={advanced ? '' : 'lg:col-span-2'}>
           <h2 className="mb-2 text-xl font-extrabold">{t('report.topItems')}</h2>
           <ul className="mb-4 divide-y rounded-2xl bg-white shadow">
             {data.top.map((i) => (
@@ -152,6 +154,8 @@ function ReportBody() {
             ))}
             {data.top.length === 0 && <li className="p-3 text-slate-600">{t('report.noSales')}</li>}
           </ul>
+          </div>
+          </div>
 
           {advanced && (
             <>
